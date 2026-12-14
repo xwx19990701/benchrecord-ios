@@ -634,7 +634,7 @@ async function importImageFiles(fileList,targetItem=null){
  $('items').lastChild?.scrollIntoView?.({block:'nearest'});
  if(added.length>1)toast('已导入 '+added.length+' 张照片，正在依次识别…');
 }
-const isMobileDevice=Boolean(A||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+const isMobileDevice=Boolean(A||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>0&&window.innerWidth<=900&&!/Windows NT/i.test(navigator.userAgent))||(window.matchMedia?.('(pointer: coarse)')?.matches&&window.innerWidth<=900));
 const photoBtnLabel=isMobileDevice?'📷 拍照':'📷 传图';
 const photoBtnTip=isMobileDevice?'直接调用手机相机拍照并自动识别':'选择图片，或直接拖入/粘贴（Ctrl+V）试剂照片';
 for(const btn of [$('quickPhoto'),$('reagentPhoto')]){
