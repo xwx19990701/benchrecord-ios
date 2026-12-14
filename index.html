@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BenchRecord · 实验记录本</title><meta name="theme-color" content="#113e3a">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="bar"><img src="icon.png" width="38" height="38" alt=""><b>BenchRecord</b><small>V1.0</small><i></i><button id="syncBtn">同步</button><button id="lan" hidden>手机访问</button><button id="tools">数据与帮助</button></div></header>
+<main>
+<aside><div class="row"><h2>我的实验</h2><i></i><button class="primary" id="new">＋ 新建</button></div>
+<input type="search" id="search" placeholder="搜索标题、货号或内容"><div id="list"></div>
+<p class="sub">保存在当前设备 · 请定期备份</p></aside>
+<section>
+<div class="row mobile"><button id="archive">☰ 我的实验</button><i></i><button id="add">＋ 新建</button></div>
+<div class="row"><div id="code"></div><i></i><small id="state" role="status">尚未保存</small><button id="save">保存</button></div>
+<input id="title" placeholder="给本次实验起个名字" maxlength="120" aria-label="实验标题">
+<div class="row"><select id="type" aria-label="实验类型"><option value="WB">WB · Western blot</option><option value="IF">IF · 免疫荧光</option><option value="CF">共聚焦显微成像</option></select><input id="date" type="date" aria-label="记录日期"></div>
+<nav><button id="record" class="on">实验记录</button><button id="paper">Methods 与来源</button></nav>
+<div id="entry">
+<article><div class="row"><h2>口述与笔记</h2><i></i><button id="sample">试填示例</button></div>
+<textarea id="raw" rows="5" placeholder="按自己的习惯说，或在这里输入…&#10;例如：今天做了 WB，样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。"></textarea>
+<div class="row"><button id="speak">🎙 开始口述</button><i></i><button class="primary" id="parse">整理记录 →</button></div>
+<p id="hint" class="sub"></p></article>
+<article><div class="row"><h2>试剂标签</h2><i></i><button id="addItem">＋ 添加试剂</button></div><div id="items"></div>
+<p class="sub">拍照后在本机识别。标签规格与实际使用值分开记录，核对后才能写入 Methods。</p></article>
+<article><h2>本次实验详情</h2><div class="grid"><label>样本或分组<input id="samples" placeholder="按实际记录填写"></label><label>仪器或软件<input id="device" placeholder="名称、型号或版本"></label></div>
+<label>过程记录 · 每行一个事件<textarea id="steps" rows="5" placeholder="整理口述后在这里校对，也可直接输入"></textarea></label>
+<label>结果与备注 · 不写入 Methods<textarea id="notes" rows="2"></textarea></label>
+<div class="row"><button id="del" class="danger">删除记录</button><i></i><button id="next" class="primary">核对并生成 Methods →</button></div></article></div>
+<div id="writing" hidden><article><h2>写作参考</h2><p class="sub">从本机已核对的 Nature 原始研究中按技术匹配。选择一篇作为段落结构参考，可打开全文核查。未按影响因子阈值筛选。</p>
+<div id="refs"></div><button id="more">在线查找同类论文 ↗</button>
+</article><article><div class="row"><h2>Methods 草稿</h2><i></i><select id="lang"><option value="zh">中文</option><option value="en">English</option></select></div>
+<p id="review" class="warn"></p><label class="check"><input type="checkbox" id="ok">已核对类型、过程和本次使用的试剂</label>
+<button id="generate" class="primary full">根据已核对的记录生成</button>
+<div id="out" hidden><textarea id="draft" rows="9" aria-label="方法正文"></textarea><div id="citation"></div>
+<div class="row"><button id="copy">复制含出处文本</button><i></i><button id="word" class="primary">导出 Word</button></div></div>
+</article></div>
+</section></main>
+<dialog id="modal"><div class="row"><h2 id="caption"></h2><i></i><button id="close">关闭</button></div><div id="inside"></div></dialog>
+<div role="alert" hidden id="toast"></div>
+<script src="vendor/fflate.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/tesseract.min.js"></script>
+<script src="model.js"></script><script src="app.js"></script><script src="sync.js"></script>
+</body></html>
