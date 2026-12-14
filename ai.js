@@ -87,7 +87,12 @@
  async function callDirect(messages,{model,temperature=0.1,maxTokens=2000}={}){
   const headers={'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey};
   const body={model:model||cfg.textModel,messages,temperature,max_tokens:maxTokens};
-  const res=await window.BenchSync.postJson(cfg.baseUrl,headers,body);
+  let res;
+  if(window.BenchSync?.isLoopbackWin?.()){
+   res=await window.BenchSync.postJson('/api/proxy',{'Content-Type':'application/json'},{url:cfg.baseUrl,headers,body:JSON.stringify(body)});
+  }else{
+   res=await window.BenchSync.postJson(cfg.baseUrl,headers,body);
+  }
   const content=res?.choices?.[0]?.message?.content;
   if(!content)throw new Error('模型未返回有效内容');
   return content;
@@ -268,7 +273,7 @@
    '<p id="aiMsg" class="syncStatus"></p>'+
    '<div class="row"><button type="button" id="aiTest">测试连接</button><button type="submit" class="primary" style="flex:1">保存设置</button></div>'+
    '</form>'+
-   '<p class="sub">推荐零成本试用：智谱 BigModel 注册即送免费额度且 glm-4-flash / glm-4v-flash 长期免费，国内直连无需 VPN。</p>'
+   '<p class="sub">提示：智谱接口禁止普通网页直接跨域调用；在 Windows 电脑端或 Android App 中可直接填 Key 使用，在 iOS / 浏览器网页版请先点顶部「同步」登录云端账号（自动免 Key 使用后台智谱托管）。</p>'
   );
 
   $('aiPreset').onchange=()=>{

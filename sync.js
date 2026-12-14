@@ -23,7 +23,14 @@
    const raw=localStorage.getItem(CFG_KEY);
    if(!raw)return base;
    const parsed=JSON.parse(raw);
-   if(parsed&&typeof parsed==='object')return Object.assign(base,parsed,{cloudUrl:normalizeUrl(parsed.cloudUrl)||DEFAULT_CLOUD});
+   if(parsed&&typeof parsed==='object'){
+    let url=normalizeUrl(parsed.cloudUrl)||DEFAULT_CLOUD;
+    let tok=parsed.token||'';
+    if(url==='https://benchrecord.almondhare2048.chatgpt.site'){url=DEFAULT_CLOUD;tok='';}
+    const merged=Object.assign(base,parsed,{cloudUrl:url,token:tok});
+    if(url!==parsed.cloudUrl)try{localStorage.setItem(CFG_KEY,JSON.stringify(merged))}catch{}
+    return merged;
+   }
   }catch{}
   return base;
  }
@@ -54,7 +61,7 @@
    });
    status=res.status;text=res.text;
   }else{
-   const resp=await fetch(url,{method:'POST',cache:'no-store',headers,body:bodyStr,signal:AbortSignal.timeout(35000)});
+   const resp=await fetch(url,{method:'POST',cache:'no-store',headers,body:bodyStr,signal:AbortSignal.timeout(65000)});
    status=resp.status;text=await resp.text();
   }
   let obj={};
@@ -571,5 +578,5 @@
   return null;
  }
 
- window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,openModal,postJson,getServerInfo,getConfig:()=>({...cfg})};
+ window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,openModal,postJson,getServerInfo,isLoopbackWin,getConfig:()=>({...cfg})};
 })();
