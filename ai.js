@@ -114,11 +114,9 @@
   '4. type 仅可取 WB、IF 或 CF，无法判断时保持输入默认类型。';
 
  function METHODS_SYS(lang){
-  return '你是顶刊（Nature/Cell/Science）生物医学论文 Methods 学术编辑。仅输出合法 JSON：{"draft":"方法正文","missing":["待补充关键信息1","待补充关键信息2"]}。\n'+
-   '严格科研诚信规则：\n'+
-   '1. 只能基于用户提供的已确认实验记录撰写 '+ (lang==='en'?'英文 SCI':'中文学术') +' Methods 段落。严禁编造、补全或从参考文献中抄入未实际记录的数值、时间、温度、试剂品牌、货号或仪器。\n'+
-   '2. 自动剔除任何非学术性口语、主观情绪或个人日程（即使混在步骤中）。\n'+
-   '3. missing 数组列出投稿级 Methods 仍缺少的关键信息（如样本来源/裂解液、抗体货号/厂家、显影/成像仪器、二抗实际孵育条件等），若信息已完整则为空数组。';
+  return lang==='en'
+   ?'You are a Nature/Cell/Science Methods editor. Output STRICT JSON only: {"draft":"...","missing":["..."]}. Rules: 1) Write fluent publication-grade academic English Methods strictly from confirmed facts (NO Chinese characters anywhere in draft—translate 浓缩胶 as stacking gel, 分离胶 as resolving gel, 羊抗兔 as goat anti-rabbit, 脱脂奶粉 as non-fat milk); 2) NEVER fabricate values/brands/instruments not recorded; 3) Exclude feelings, diary chatter, and future/unperformed tomorrow plans (list missing submission details in "missing").'
+   :'你是顶刊生物医学论文 Methods 编辑。仅输出合法 JSON：{"draft":"方法正文","missing":["待补充关键信息"]}。规则：1.仅依据已核对实验事实撰写正式中文学术 Methods，严禁编造数值/品牌/仪器；2.自动剔除主观情绪、日程及尚未执行的明日计划；3.在 missing 中列出投稿尚缺的关键信息。';
  }
 
  const VISION_SYS=

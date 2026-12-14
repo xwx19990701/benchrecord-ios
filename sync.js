@@ -61,7 +61,7 @@
    });
    status=res.status;text=res.text;
   }else{
-   const resp=await fetch(url,{method:'POST',cache:'no-store',headers,body:bodyStr,signal:AbortSignal.timeout(65000)});
+   const resp=await fetch(url,{method:'POST',cache:'no-store',headers,body:bodyStr,signal:AbortSignal.timeout(95000)});
    status=resp.status;text=await resp.text();
   }
   let obj={};
