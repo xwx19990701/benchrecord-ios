@@ -158,7 +158,8 @@ function download(bytes,name,type){
 }
 $('word').onclick=()=>{if(r.ok&&r.draft.trim())download(docx(exportLines(r)),r.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')};
 $('copy').onclick=async()=>{if(!r.draft.trim())return;const t=exportLines(r).join('\n\n');try{if(A)A.copy(t);else await navigator.clipboard.writeText(t);toast('已复制正文和出处')}catch{dialog('长按复制','<textarea rows="12"></textarea>');$('inside').firstChild.value=t;$('inside').firstChild.select()}};
-$('tools').onclick=()=>{dialog('数据与帮助','<p>数据只在此设备的当前浏览器、地址或应用中保存。不自动跨端同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full primary">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。系统听写可能联网。照片识别、分段、模板写作均在本地完成。已内置 4 个货号和 2 篇 Nature 研究，其他货号可点联网查询。外部检索会发送品牌与货号或通用方法名。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p>');
+$('tools').onclick=()=>{dialog('数据与帮助','<button id="openSyncFromTools" class="full primary">账号登录与手机-电脑同步</button><p>数据只在此设备的当前浏览器、地址或应用中保存；连接顶部「登录/同步」后可与电脑/手机双向同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。系统听写可能联网。照片识别、分段、模板写作均在本地完成。已内置 4 个货号和 2 篇 Nature 研究，其他货号可点联网查询。外部检索会发送品牌与货号或通用方法名。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p>');
+ $('openSyncFromTools').onclick=()=>{if(window.BenchSync&&typeof window.BenchSync.openModal==='function')window.BenchSync.openModal()};
  $('backup').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-'+Date.now()+'.json','application/json')};
  $('import').onchange=async e=>{try{
  const pack=JSON.parse(await e.target.files[0].text());

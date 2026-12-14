@@ -155,7 +155,7 @@
    if(syncBusy)btn.textContent='同步中…';
    else if(cfg.mode==='cloud'&&cfg.token)btn.textContent=lastError?'云端待重试':'云端已连';
    else if(cfg.mode==='lan'&&lanBaseUrl())btn.textContent=lastError?'局域网待重试':'局域网已连';
-   else btn.textContent='同步';
+   else btn.textContent='登录/同步';
   }
   if($('state')&&r&&!dirty)$('state').textContent=stateText(r);
  }
@@ -544,11 +544,12 @@
   if(isActive())syncNow({silent:true});
  }
 
- if($('syncBtn'))$('syncBtn').onclick=async()=>{
+ async function openModal(){
   await refreshHostInfo();
   modalTab=cfg.mode==='lan'?'lan':'cloud';
   renderSyncModal();
- };
+ }
+ if($('syncBtn'))$('syncBtn').onclick=openModal;
 
  setInterval(()=>{
   if(isLoopbackWin()&&cfg.mode==='none')refreshHostInfo();
@@ -562,5 +563,5 @@
  });
  window.addEventListener('online',()=>{if(isActive())syncNow({silent:true})});
 
- window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,getConfig:()=>({...cfg})};
+ window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,openModal,getConfig:()=>({...cfg})};
 })();
