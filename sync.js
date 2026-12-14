@@ -55,7 +55,7 @@
   if(A&&typeof A.httpRequest==='function'){
    const reqId='h'+(++nativeSeq)+'_'+Date.now();
    const res=await new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{nativePending.delete(reqId);reject(new Error('请求超时，请检查网络连接'))},36000);
+    const timer=setTimeout(()=>{nativePending.delete(reqId);reject(new Error('请求超时，请检查网络连接'))},95000);
     nativePending.set(reqId,{resolve,reject,timer});
     A.httpRequest(reqId,url,JSON.stringify(headers),bodyStr);
    });
@@ -67,7 +67,7 @@
   let obj={};
   try{obj=text?JSON.parse(text):{}}catch{}
   if(status<200||status>=300){
-   throw Object.assign(new Error(obj.message||'同步服务返回异常（'+status+'）'),{status});
+   throw Object.assign(new Error(obj.message||obj.error?.message||('接口返回异常（'+status+'）')),{status});
   }
   return obj;
  }
@@ -128,7 +128,8 @@
 
  function sanitizeRecord(doc){
   const str=v=>typeof v==='string'?v:String(v??'');
-  const type=Object.hasOwn(kinds,doc.type)?doc.type:'WB';
+  const inferredType=(typeof inferExperimentType==='function'?inferExperimentType(doc.expType).legacyType:'');
+  const type=['WB','CF','IF'].includes(doc.type)?doc.type:(['WB','CF','IF'].includes(inferredType)?inferredType:'WB');
   const ref=doc.ref===1?1:0;
   const lang=doc.lang==='en'?'en':'zh';
   const out={
@@ -136,6 +137,7 @@
    title:str(doc.title),
    date:str(doc.date),
    type,
+   expType:str(doc.expType),
    raw:str(doc.raw),
    steps:str(doc.steps),
    samples:str(doc.samples),
@@ -154,6 +156,10 @@
    ok:!!doc.ok
   };
   if(typeof doc.previous==='string')out.previous=doc.previous;
+  if(doc.expSummary&&typeof doc.expSummary==='object')out.expSummary=doc.expSummary;
+  if(doc.refPaper&&typeof doc.refPaper==='object')out.refPaper=doc.refPaper;
+  if(Array.isArray(doc.refCandidates))out.refCandidates=doc.refCandidates;
+  if(typeof doc.refFingerprint==='string')out.refFingerprint=doc.refFingerprint;
   return out;
  }
 
@@ -240,7 +246,7 @@
       if(e.status!==409)throw e;
       const copy=JSON.parse(JSON.stringify(payload));
       copy.id=uid();
-      copy.title=(copy.title||kinds[copy.type][1])+' · 冲突副本';
+      copy.title=(copy.title||copy.expType||kinds[copy.type]?.[1]||'实验记录')+' · 冲突副本';
       const copyInfo=await remoteCall('write',{id:copy.id,version:null,record:copy});
       copy.updated=copyInfo.updated;
       await tx('readwrite',s=>s.put(copy));
@@ -258,7 +264,8 @@
      const got=await remoteCall('read',{id});
      const recDoc=got.record;
      if(recDoc&&recDoc.id===id){
-      await tx('readwrite',s=>s.put(recDoc));
+      const cleanRec=typeof normalizeRecord==='function'?normalizeRecord(recDoc):recDoc;
+      await tx('readwrite',s=>s.put(cleanRec));
       st.versions[id]=got.version;
       delete st.dirtyIds[id];
       pulled++;
@@ -485,12 +492,26 @@
    const pin=hostInfo?.pin||cfg.lanPin||'';
    const activeLan=cfg.mode==='lan';
    body.innerHTML=
-    '<div class="syncCard"><p><b>电脑端局域网同步状态：</b>'+(hostInfo?.lanOn?'已开启手机访问':'请先在「BenchRecord 本机服务」小窗口点「开启手机访问与局域网同步」')+'</p>'+
+    '<div class="syncCard"><p><b>局域网手机访问状态：</b>'+(hostInfo?.lanOn?'已开启（同一 Wi-Fi 下手机可扫码或输入下方地址连接）':'未开启（仅本机访问；需要手机连电脑同步时点下方开启）')+'</p>'+
     (pin?'<p>6 位局域网配对码：<br><span class="pinBox">'+esc(pin)+'</span></p>':'')+
     (urls.length?'<p class="sub">手机连接地址：'+urls.map(u=>'<code>'+esc(u)+'</code>').join(' / ')+'</p>':'')+
-    '<p class="syncStatus">当前本机同步模式：'+(activeLan?'已启用':'未启用')+' · 上次同步：'+esc(fmtTime(cfg.lastSync))+'</p>'+
+    '<div class="row" style="margin-top:8px"><button id="lanShareToggle" type="button">'+(hostInfo?.lanOn?'关闭手机访问':'开启局域网手机访问')+'</button><button id="lanRegenPin" type="button">更换配对码</button></div>'+
+    '<p id="lanCtlMsg" class="errText"></p>'+
+    '<p class="syncStatus" style="margin-top:10px">当前本机同步模式：'+(activeLan?'已启用':'未启用')+' · 上次同步：'+esc(fmtTime(cfg.lastSync))+'</p>'+
     '<div class="row" style="margin-top:10px"><button id="lanUsePc" class="primary" style="flex:1">'+(activeLan?'立即与本机服务同步':'启用并立即同步')+'</button>'+(activeLan?'<button id="lanStopBtn">断开</button>':'')+'</div></div>'+
-    '<p class="sub">纯本地 Wi-Fi 同步不上传云端。手机需连接同一 Wi-Fi，安卓 App 或浏览器在「同步 → 局域网 Wi-Fi 同步」输入上述地址与配对码。</p>';
+    '<p class="sub">纯本地 Wi-Fi 同步不上传云端。开启手机访问后，电脑顶部会出现「手机」二维码按钮，安卓 App 或手机浏览器在「同步 → 局域网同步」输入地址与配对码即可同步。</p>';
+   const ctl=async op=>{
+    const msg=$('lanCtlMsg');if(msg)msg.textContent='';
+    try{
+     const data=await postJson('/api/lan',{'Content-Type':'application/json'},{op});
+     hostInfo=data;
+     if(data.pin){cfg.lanPin=data.pin;saveCfg();}
+     if(typeof window.refreshLanButton==='function')window.refreshLanButton(data);
+     if($('modal').open)renderSyncModal();
+    }catch(err){if(msg)msg.textContent=err.message||'操作失败';}
+   };
+   $('lanShareToggle').onclick=()=>ctl(hostInfo?.lanOn?'stop':'start');
+   $('lanRegenPin').onclick=()=>ctl('regenPin');
    $('lanUsePc').onclick=async()=>{
     await refreshHostInfo();
     cfg.mode='lan';cfg.lanUrl=location.origin;cfg.lanPin=hostInfo?.pin||cfg.lanPin||'';lastError='';saveCfg();
@@ -505,16 +526,16 @@
   if(httpsBrowser){
    body.innerHTML=
     '<p class="warn">当前为 HTTPS 网页版（如 GitHub Pages 桌面版）。受限于苹果 Safari 等浏览器的混合内容安全策略，HTTPS 页面无法直接访问电脑的 HTTP 局域网地址。</p>'+
-    '<div class="syncCard"><p><b>建议方案：</b></p><p class="sub">1. 在左侧「云端账号同步」登录同一邮箱和密码，即可跨网与电脑、安卓同步。</p><p class="sub">2. 若需纯内网不同步云端，请用手机直接打开电脑小窗口显示的 <code>http://电脑IP:18467/</code> 进行局域网同步。</p></div>';
+    '<div class="syncCard"><p><b>建议方案：</b></p><p class="sub">1. 在左侧「云端同步」登录同一邮箱和密码，即可跨网与电脑、安卓同步。</p><p class="sub">2. 若需纯内网不同步云端，请用手机直接打开电脑「同步 → 局域网同步」显示的 <code>http://电脑IP:18467/</code> 进行局域网同步。</p></div>';
    return;
   }
 
   const connectedLan=cfg.mode==='lan'&&lanBaseUrl();
   body.innerHTML=
-   '<p class="sub">连接同一 Wi-Fi 下的 Windows 电脑「BenchRecord 本机服务」，无需外网即可双向同步记录与照片。</p>'+
+   '<p class="sub">连接同一 Wi-Fi 下的 Windows 电脑端，无需外网即可双向同步记录与照片。</p>'+
    '<form id="lanForm" style="margin-top:10px">'+
    '<label>电脑端局域网地址<input id="lUrl" required value="'+esc(cfg.lanUrl||(location.protocol==='http:'?location.origin:''))+'" placeholder="http://192.168.1.100:18467"></label>'+
-   '<label>6 位局域网配对码<input id="lPin" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" value="'+esc(cfg.lanPin)+'" placeholder="查看电脑端服务窗口中的 6 位数字"></label>'+
+   '<label>6 位局域网配对码<input id="lPin" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" value="'+esc(cfg.lanPin)+'" placeholder="查看电脑端「同步 → 局域网同步」中的 6 位数字"></label>'+
    '<p id="lErr" class="errText">'+(lastError?esc(lastError):'')+'</p>'+
    (connectedLan?'<p class="okText">已连接：'+esc(lanBaseUrl())+' · 上次同步：'+esc(fmtTime(cfg.lastSync))+'</p>':'')+
    '<div class="row"><button type="submit" id="lSubmit" class="primary" style="flex:1">'+(connectedLan?'立即同步':'连接并立即同步')+'</button>'+(connectedLan?'<button type="button" id="lStop">断开</button>':'')+'</div>'+

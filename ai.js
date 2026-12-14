@@ -27,9 +27,98 @@
 
  function stripJson(text){
   const s=String(text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/i,'').trim();
-  const start=s.indexOf('{'),end=s.lastIndexOf('}');
-  if(start>=0&&end>start)return JSON.parse(s.slice(start,end+1));
+  try{return JSON.parse(s);}catch{}
+  const aStart=s.indexOf('['),aEnd=s.lastIndexOf(']');
+  const oStart=s.indexOf('{'),oEnd=s.lastIndexOf('}');
+  if(aStart>=0&&aEnd>aStart&&(oStart<0||aStart<oStart)){
+   try{return JSON.parse(s.slice(aStart,aEnd+1));}catch{}
+  }
+  if(oStart>=0&&oEnd>oStart)return JSON.parse(s.slice(oStart,oEnd+1));
   return JSON.parse(s);
+ }
+
+ function extractLeafText(val,depth=0){
+  if(val===null||val===undefined||depth>6)return '';
+  if(typeof val==='string'||typeof val==='number'||typeof val==='boolean')return String(val).trim();
+  if(Array.isArray(val))return val.map(v=>extractLeafText(v,depth+1)).filter(Boolean).join('\n');
+  if(typeof val==='object'){
+   for(const k of ['value','text','content','label','val']){
+    if(Object.hasOwn(val,k)&&val[k]!==null&&val[k]!==undefined){
+     const t=extractLeafText(val[k],depth+1);
+     if(t)return t;
+    }
+   }
+   let entries=Object.entries(val).filter(([k,v])=>v!==null&&v!==undefined&&!['id','index','no','idx'].includes(k.toLowerCase()));
+   if(!entries.length)entries=Object.entries(val).filter(([,v])=>v!==null&&v!==undefined);
+   return entries.map(([,v])=>extractLeafText(v,depth+1)).filter(Boolean).join(' ');
+  }
+  return '';
+ }
+
+ function cleanField(val){
+  const t=extractLeafText(val).replace(/\s*\n\s*/g,' ').trim();
+  return /\[object Object\]/i.test(t)?'':t;
+ }
+
+ function isReagentObj(obj){
+  if(!obj||typeof obj!=='object'||Array.isArray(obj))return false;
+  let hit=0;
+  for(const k of ['brand','name','cat','lot','spec','ocr'])if(Object.hasOwn(obj,k))hit++;
+  return hit>=2||(Object.hasOwn(obj,'name')&&Object.hasOwn(obj,'cat'));
+ }
+
+ function normalizeOneReagent(obj){
+  const rawOcr=extractLeafText(obj?.ocr).trim();
+  const out={
+   brand:cleanField(obj?.brand),
+   name:cleanField(obj?.name),
+   cat:cleanField(obj?.cat),
+   lot:cleanField(obj?.lot),
+   spec:cleanField(obj?.spec),
+   ocr:/\[object Object\]/i.test(rawOcr)?'':rawOcr
+  };
+  if(out.ocr&&typeof labelData==='function'){
+   const parsed=labelData(out.ocr);
+   for(const k of ['brand','name','cat','lot','spec'])if(!out[k]&&parsed[k])out[k]=parsed[k];
+  }
+  if(!out.ocr)out.ocr=[out.brand,out.name,out.cat,out.lot,out.spec].filter(Boolean).join('\n');
+  return out;
+ }
+
+ function normalizeVisionResponse(data){
+  const FIELDS=['brand','name','cat','lot','spec','ocr'];
+  let rows=[];
+  if(Array.isArray(data)){
+   rows=data.filter(x=>x&&typeof x==='object').map(normalizeOneReagent);
+  }else if(data&&typeof data==='object'){
+   const listKey=['items','reagents','labels','products','bottles','results'].find(k=>Array.isArray(data[k])&&data[k].some(x=>x&&typeof x==='object'))
+    ||Object.keys(data).find(k=>Array.isArray(data[k])&&data[k].some(isReagentObj));
+   if(listKey){
+    rows=data[listKey].filter(x=>x&&typeof x==='object').map(normalizeOneReagent);
+   }else if(!isReagentObj(data)&&Object.values(data).some(isReagentObj)){
+    rows=Object.values(data).filter(isReagentObj).map(normalizeOneReagent);
+   }else{
+    const lenOf=v=>Array.isArray(v)?v.length:(v&&typeof v==='object'&&Object.keys(v).length>=2&&!isReagentObj(v)?Object.keys(v).length:0);
+    const maxLen=Math.max(0,...FIELDS.map(k=>lenOf(data[k])));
+    if(maxLen>=2){
+     for(let i=0;i<maxLen;i++){
+      const row={};
+      for(const k of FIELDS){
+       const v=data[k];
+       if(Array.isArray(v))row[k]=v[i];
+       else if(v&&typeof v==='object'&&!isReagentObj(v))row[k]=Object.values(v)[i];
+       else row[k]=v;
+      }
+      rows.push(normalizeOneReagent(row));
+     }
+    }else{
+     rows=[normalizeOneReagent(data)];
+    }
+   }
+  }
+  rows=rows.filter(x=>x.brand||x.name||x.cat||x.lot||x.spec||x.ocr);
+  const first=rows[0]||{brand:'',name:'',cat:'',lot:'',spec:'',ocr:''};
+  return {brand:first.brand,name:first.name,cat:first.cat,lot:first.lot,spec:first.spec,ocr:first.ocr,items:rows};
  }
 
  function hasDirectText(){
@@ -104,55 +193,64 @@
   return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload});
  }
 
- const ORGANIZE_SYS=
-  '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-  'JSON 格式：{"title":"简短实验标题","type":"WB|IF|CF","samples":"样本或分组，无则空串","device":"仪器或软件，无则空串","steps":["步骤1","步骤2"],"notes":"情绪感受、时间安排、待办事项或非客观步骤内容","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/稀释比","spec":"标签规格，未提及留空"}]}\n'+
-  '严格规则：\n'+
-  '1. steps 只保留已完成的客观实验技术步骤，按操作先后提炼为清晰书面短句，每条一步。\n'+
-  '2. 任何主观情绪（如“心里有点忐忑”“手有点抖”“希望条带干净”）、口语填充词（“记录一下”“就这些”）、时钟时间节点（“下午2点”“明天9点”）以及尚未执行的明日计划必须放入 notes，绝不能放进 steps。\n'+
-  '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、Marker 等，未提及的品牌或货号留空字符串，严禁编造。\n'+
-  '4. type 仅可取 WB、IF 或 CF，无法判断时保持输入默认类型。';
+  const ORGANIZE_SYS=
+   '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
+   'JSON 格式：{"title":"简短实验标题","expType":"根据口述与笔记自动归纳的实验种类（中文名称 + 标准英文名称，如：蛋白免疫印迹 (Western blotting)、实时荧光定量 PCR (RT-qPCR)、免疫荧光染色 (Immunofluorescence)、流式细胞术 (Flow cytometry) 等）","samples":"样本或分组，无则空串","device":"仪器或软件，无则空串","steps":["步骤1","步骤2"],"notes":"情绪感受、时间安排、待办事项或非客观步骤内容","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/稀释比","spec":"标签规格，未提及留空"}]}\n'+
+   '严格规则：\n'+
+   '1. steps 只保留已完成的客观实验技术步骤，按操作先后提炼为清晰书面短句，每条一步。\n'+
+   '2. 任何主观情绪（如“心里有点忐忑”“手有点抖”“希望条带干净”）、口语填充词（“记录一下”“就这些”）、时钟时间节点（“下午2点”“明天9点”）以及尚未执行的明日计划必须放入 notes，绝不能放进 steps。\n'+
+   '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、Marker 等，未提及的品牌或货号留空字符串，严禁编造。\n'+
+   '4. expType 完全根据口述与笔记内容自动归纳最准确的生物医学实验种类（中英文），不得预设或局限为某几种固定实验；若内容无法判断实验种类则留空字符串。';
 
- function METHODS_SYS(lang){
-  return lang==='en'
-   ?'You are a Nature/Cell/Science Methods editor. Output STRICT JSON only: {"draft":"...","missing":["..."]}. Rules: 1) Write fluent publication-grade academic English Methods strictly from confirmed facts (NO Chinese characters anywhere in draft—translate 浓缩胶 as stacking gel, 分离胶 as resolving gel, 羊抗兔 as goat anti-rabbit, 脱脂奶粉 as non-fat milk); 2) NEVER fabricate values/brands/instruments not recorded; 3) Exclude feelings, diary chatter, and future/unperformed tomorrow plans (list missing submission details in "missing").'
-   :'你是顶刊生物医学论文 Methods 编辑。仅输出合法 JSON：{"draft":"方法正文","missing":["待补充关键信息"]}。规则：1.仅依据已核对实验事实撰写正式中文学术 Methods，严禁编造数值/品牌/仪器；2.自动剔除主观情绪、日程及尚未执行的明日计划；3.在 missing 中列出投稿尚缺的关键信息。';
- }
+  function METHODS_SYS(lang){
+   return lang==='en'
+    ?'You are a Nature/Cell/Science Methods editor. Output STRICT JSON only: {"draft":"...","missing":["..."]}. Rules: 1) Study referenceMethodsExcerpt (if provided) for academic paragraph structure, reporting order, past-passive tense, and reagent citation style, and align your writing style to it; 2) Write fluent publication-grade academic English Methods STRICTLY from the user\'s confirmed experiment facts (NO Chinese characters anywhere in draft—translate 浓缩胶 as stacking gel, 分离胶 as resolving gel, 羊抗兔 as goat anti-rabbit, 脱脂奶粉 as non-fat milk); 3) NEVER copy or fabricate any values, brands, catalog numbers, antibodies, or conditions from referenceMethodsExcerpt or outside the confirmed record; 4) Exclude feelings, diary chatter, and future/unperformed tomorrow plans, and list gaps compared with referenceMethodsExcerpt and journal standards in "missing".'
+    :'你是顶刊生物医学论文 Methods 编辑。仅输出合法 JSON：{"draft":"方法正文","missing":["待补充关键信息"]}。规则：1.若输入中提供 referenceMethodsExcerpt（PubMed 检索到的同类高分论文 Methods 片段），请学习并参照其段落结构、叙述顺序、试剂标注规范与学术表达节奏来撰写；2.正文必须严格且仅依据本次已核对的实验事实撰写正式中文学术 Methods，严禁从参考片段或外部知识中抄录/编造任何未实际使用的数值、抗体、品牌、货号或仪器；3.自动剔除主观情绪、日程及尚未执行的明日计划；4.在 missing 中对照顶刊规范和参考片段，列出投稿尚缺的关键信息。';
+  }
 
  const VISION_SYS=
-  '你是实验室试剂标签 OCR 助手。请读取图片中试剂瓶/盒标签上清晰可见的文字，仅输出合法 JSON：'+
-  '{"brand":"公司或品牌","name":"商品名称","cat":"货号","lot":"批号","spec":"标签规格或浓度","ocr":"标签完整文字"}。看不清或没有的字段留空字符串，严禁猜测或编造。';
+  '你是实验室试剂标签 OCR 助手。请读取照片中试剂瓶/盒标签上清晰可见的印刷体文字，仅输出合法 JSON（禁止 markdown 代码块或额外解释）：\n'+
+  '{"items":[{"brand":"公司或品牌","name":"商品名称","cat":"货号","lot":"批号","spec":"标签规格或浓度","ocr":"精简关键标签原文"}]}\n'+
+  '严格规则：\n'+
+  '1. 如果照片中有多瓶试剂，请从左到右在 items 数组中为每瓶分别输出一个对象。\n'+
+  '2. 每个字段值必须是纯字符串，严禁使用嵌套对象或数组；看不清或未印出的字段留空字符串。\n'+
+  '3. 忽略瓶身手写记号，重点提取印刷体品牌、商品名称、货号（CAT/Cat.No）、批号（LOT/Batch）与规格（Size/浓度）；ocr 仅保留核心标签行（勿抄录地址/网址/二维码说明），确保整体输出简洁完整。';
 
- async function organize(raw,defaultType){
+ async function organize(raw){
   const ch=activeChannel(false);
   if(!ch)throw new Error('AI 未配置');
   let data;
   if(ch==='server'){
-   data=await callServer('organize',{raw,defaultType});
+   data=await callServer('organize',{raw,defaultType:'WB'});
   }else{
    const reply=await callDirect([
     {role:'system',content:ORGANIZE_SYS},
-    {role:'user',content:'默认实验类型：'+defaultType+'\n\n口述内容：\n'+raw}
+    {role:'user',content:'口述与笔记内容：\n'+raw}
    ]);
    data=stripJson(reply);
   }
-  const type=['WB','IF','CF'].includes(data.type)?data.type:defaultType;
-  const stepsArr=Array.isArray(data.steps)?data.steps.map(x=>String(x||'').trim()).filter(Boolean):[];
+  const stepsArr=Array.isArray(data.steps)?data.steps.map(x=>extractLeafText(x)).filter(Boolean):[];
+  const stepsStr=stepsArr.length?stepsArr.join('\n'):extractLeafText(data.steps);
+  const expRaw=cleanField(data.expType),titleRaw=cleanField(data.title);
+  const inferred=inferExperimentType([expRaw,titleRaw,stepsStr,raw].filter(Boolean).join('\n'));
+  const expType=expRaw||inferred.expType||(['IF','CF'].includes(data.type)?kinds[data.type][1]+' ('+kinds[data.type][0]+')':'');
+  const type=inferred.legacyType||(['IF','CF'].includes(data.type)?data.type:'');
   const reagents=Array.isArray(data.reagents)?data.reagents.map(x=>({
-   name:String(x?.name||'').trim(),
-   brand:String(x?.brand||'').trim(),
-   cat:String(x?.cat||'').trim(),
-   lot:String(x?.lot||'').trim(),
-   actual:String(x?.actual||'').trim(),
-   spec:String(x?.spec||'').trim()
+   name:cleanField(x?.name),
+   brand:cleanField(x?.brand),
+   cat:cleanField(x?.cat),
+   lot:cleanField(x?.lot),
+   actual:cleanField(x?.actual),
+   spec:cleanField(x?.spec)
   })).filter(x=>x.name||x.cat):[];
   return {
-   title:String(data.title||'').trim(),
+   title:titleRaw,
+   expType,
    type,
-   samples:String(data.samples||'').trim(),
-   device:String(data.device||'').trim(),
-   steps:stepsArr.length?stepsArr.join('\n'):String(data.steps||'').trim(),
-   notes:String(data.notes||'').trim(),
+   samples:cleanField(data.samples),
+   device:cleanField(data.device),
+   steps:stepsStr,
+   notes:extractLeafText(data.notes),
    reagents
   };
  }
@@ -164,20 +262,41 @@
   if(ch==='server'){
    data=await callServer('vision',{photo:photoDataUrl});
   }else{
+   const vModel=cfg.visionModel;
+   const maxTok=/glm-4v-flash/i.test(vModel||'')?1000:1400;
    const reply=await callDirect([
     {role:'system',content:VISION_SYS},
-    {role:'user',content:[{type:'text',text:'请识别该试剂标签并输出 JSON：'},{type:'image_url',image_url:{url:photoDataUrl}}]}
-   ],{model:cfg.visionModel,maxTokens:800});
-   data=stripJson(reply);
+    {role:'user',content:[{type:'image_url',image_url:{url:photoDataUrl}},{type:'text',text:'请识别照片中的所有试剂标签并严格按 items 数组 JSON 输出：'}]}
+   ],{model:vModel,maxTokens:maxTok});
+   try{
+    data=stripJson(reply);
+   }catch{
+    data={ocr:String(reply||'').trim()};
+   }
   }
-  return {
-   brand:String(data.brand||'').trim(),
-   name:String(data.name||'').trim(),
-   cat:String(data.cat||'').trim(),
-   lot:String(data.lot||'').trim(),
-   spec:String(data.spec||'').trim(),
-   ocr:String(data.ocr||'').trim()
+  return normalizeVisionResponse(data);
+ }
+
+ async function summarizeForPubMed(record,localHint){
+  if(activeChannel(false)!=='direct')return null;
+  const items=(record?.items||[]).filter(x=>x.use||x.name).map(x=>[x.name,x.brand,x.cat,x.actual].filter(Boolean).join(' '));
+  const payload={
+   title:record?.title||'',
+   expType:record?.expType||'',
+   samples:record?.samples||'',
+   device:record?.device||'',
+   steps:String(record?.steps||record?.raw||'').slice(0,2200),
+   reagents:items,
+   localHint:localHint?{zh:localHint.experimentNameZh,en:localHint.experimentNameEn,terms:localHint.reagentTerms}:null
   };
+  const reply=await Promise.race([
+   callDirect([
+    {role:'system',content:'你是生物医学实验归纳与 PubMed 检索词生成助手。仅输出合法 JSON：{"experimentNameZh":"中文实验名称","experimentNameEn":"Standard English Technique Name","methodAliases":["English PubMed [METHODS] phrase1","phrase2"],"reagentTerms":["concise English reagent/membrane/antibody keyword1","keyword2"],"summaryText":"一句话中文总结（含实验与主要试剂）"}。注意：methodAliases 与 reagentTerms 必须全部为简洁英文检索词（如 PVDF、non-fat milk、GAPDH、Bio-Rad、BSA），最多 8 项，严禁编造未出现的实验或试剂。'},
+    {role:'user',content:JSON.stringify(payload)}
+   ],{maxTokens:500}),
+   new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed summary timeout')),12000))
+  ]);
+  return stripJson(reply);
  }
 
  async function generateMethods(record,refPaper){
@@ -187,14 +306,23 @@
    name:x.name,brand:x.brand,cat:x.cat,lot:x.lot,actual:x.actual
   }));
   const facts={
-   type:record.type,
-   technique:kinds[record.type]?.[0]||record.type,
+   expType:record.expType||'',
+   technique:techNamePair(record).en,
+   experimentSummary:record.expSummary?.summaryText||'',
    samples:record.samples||'',
    device:record.device||'',
    steps:record.steps||'',
    reagents:confirmedItems,
    lang:record.lang==='en'?'en':'zh',
-   referenceStructure:refPaper?(refPaper.title+' ('+refPaper.year+', section: '+refPaper[record.type]+')'):''
+   referencePaper:refPaper?{
+    title:refPaper.title,journal:refPaper.journal,year:refPaper.year,
+    pmid:refPaper.pmid,pmcid:refPaper.pmcid,doi:refPaper.doi,
+    sectionTitle:refPaper.sectionTitle
+   }:null,
+   referenceMethodsExcerpt:refPaper?.excerpt?String(refPaper.excerpt).slice(0,2200):'',
+   writingGuideline:refPaper?.excerpt
+    ?'Follow the paragraph structure, academic flow, and reagent reporting style of referenceMethodsExcerpt, but write STRICTLY from the confirmed experiment facts above. NEVER copy any values, brands, catalog numbers, antibodies, or conditions from referenceMethodsExcerpt. List important items reported in referenceMethodsExcerpt that are missing from our facts in "missing".'
+    :''
   };
   let data;
   if(ch==='server'){
@@ -266,7 +394,7 @@
    '<details id="aiDetails" class="pwBox"'+(cfg.preset==='custom'?' open':'')+'><summary>高级：接口地址与模型名称</summary>'+
    '<label>Chat Completions 地址<input id="aiUrl" value="'+esc(cfg.baseUrl)+'" placeholder="https://.../chat/completions"></label>'+
    '<label>文本整理 / Methods 模型<input id="aiText" value="'+esc(cfg.textModel)+'" placeholder="如 glm-4-flash / qwen-plus / deepseek-chat"></label>'+
-   '<label>试剂照片识图模型（留空则用本机 OCR）<input id="aiVision" value="'+esc(cfg.visionModel)+'" placeholder="如 glm-4v-flash / qwen-vl-max"></label>'+
+   '<label>试剂照片识图模型（留空则用本机 OCR）<input id="aiVision" value="'+esc(cfg.visionModel)+'" placeholder="如 glm-4v-flash / glm-4.6v-flash / qwen-vl-max"></label>'+
    '</details>'+
    '<p id="aiMsg" class="syncStatus"></p>'+
    '<div class="row"><button type="button" id="aiTest">测试连接</button><button type="submit" class="primary" style="flex:1">保存设置</button></div>'+
@@ -322,5 +450,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,organize,vision,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,organize,vision,normalizeVisionResponse,summarizeForPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();
