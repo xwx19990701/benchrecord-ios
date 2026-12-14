@@ -169,8 +169,9 @@
  function updateAiChrome(){
   const btn=$('aiBtn');
   if(!btn)return;
-  if(activeChannel(false))btn.textContent='AI ✓';
-  else btn.textContent='AI';
+  const on=!!activeChannel(false);
+  btn.textContent=on?'AI ✓':'AI';
+  btn.classList.toggle('aiOn',on);
  }
 
  async function callDirect(messages,{model,temperature=0.1,maxTokens=2000}={}){

@@ -1,10 +1,41 @@
 'use strict';
+const APP_VERSION='1.6.0';
+const APP_CHANGELOG=[
+ ['v1.6.0',['极简工作台美学重构，默认收起次要详情','PC 端支持直接拖拽图片、Ctrl+V 粘贴及多图队列识别','手机端一键调用相机拍照并自动识别','左侧列表支持 ⋯ 菜单（重命名/置顶/复制/删除）与拖拽排序','修复新建空白页被自动同步切回旧记录的 Bug']],
+ ['v1.5.0',['PubMed / PMC OA 高分文献 Methods 动态匹配','取消固定实验分类选择，由口述自动归纳','支持单图多瓶试剂自动拆分与 Windows 系统托盘后台']],
+ ['v1.3.0',['支持邮箱 + 6 位密码直接注册与国内直连同步']]
+];
 const $=id=>document.getElementById(id),A=window.BenchNative,fields=['title','date','expType','raw','steps','notes','samples','device','draft','lang'],labels={name:'商品名称',brand:'公司 / 品牌',cat:'货号',lot:'批号',spec:'标签规格 / 浓度',actual:'本次实际用量 / 浓度'};
 let db,r,all=[],timer,notice,ocrBusy=false,rec,dirty=false,revision=0,pubmedBusy=false,lastAutoPubmedKey='';
+const ocrQueue=[];
 const todayIso=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 let listMode=(()=>{try{const v=localStorage.getItem('bench.ui.listMode');return ['all','time','type'].includes(v)?v:'all';}catch{return 'all';}})();
-let filterTime='all',filterType='all';
+let filterTime='all',filterType='all',menuRecordId=null;
 const collapsedGroups=new Set();
+const ORDER_KEY='bench.ui.order',PIN_KEY='bench.ui.pinned';
+let customOrder=(()=>{try{const v=JSON.parse(localStorage.getItem(ORDER_KEY)||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}catch{return [];}})();
+const pinnedSet=(()=>{try{const v=JSON.parse(localStorage.getItem(PIN_KEY)||'[]');return new Set(Array.isArray(v)?v.filter(x=>typeof x==='string'):[]);}catch{return new Set();}})();
+function saveOrder(){try{localStorage.setItem(ORDER_KEY,JSON.stringify(customOrder));}catch{}}
+function savePinned(){try{localStorage.setItem(PIN_KEY,JSON.stringify(Array.from(pinnedSet)));}catch{}}
+function pruneOrderId(id){
+ let ch=false;
+ if(pinnedSet.delete(id)){savePinned();ch=true;}
+ const next=customOrder.filter(x=>x!==id);
+ if(next.length!==customOrder.length){customOrder=next;saveOrder();ch=true;}
+ return ch;
+}
+function sortRecords(rows){
+ const pos=new Map(customOrder.map((id,i)=>[id,i]));
+ return rows.slice().sort((a,b)=>{
+  const pa=pinnedSet.has(a.id),pb=pinnedSet.has(b.id);
+  if(pa!==pb)return pa?-1:1;
+  const ia=pos.has(a.id)?pos.get(a.id):-1,ib=pos.has(b.id)?pos.get(b.id):-1;
+  if(ia>=0&&ib>=0)return ia-ib;
+  if(ia!==ib)return ia<0?-1:1;
+  return (b.updated||0)-(a.updated||0);
+ });
+}
+window.sortRecords=sortRecords;
 const uid=()=> 'BR-'+Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
 const fresh=()=>({id:uid(),title:'',date:todayIso(),raw:'',steps:'',samples:'',device:'',notes:'',type:'',expType:'',items:[],lang:'zh',expSummary:null,refPaper:null,refCandidates:[],refFingerprint:'',draft:'',ok:false});
 function normalizeRecord(recObj){
@@ -36,10 +67,10 @@ function mark(invalidate=true){
 }
 async function save(){
  clearTimeout(timer);if(!r)return false;
- const ver=revision,obj=JSON.parse(JSON.stringify(r));obj.updated=Date.now();
- try{await tx('readwrite',s=>s.put(obj));all=[obj,...all.filter(a=>a.id!==obj.id)];list();
+ const ver=revision,obj=JSON.parse(JSON.stringify(r));delete obj._manualNew;if(Array.isArray(obj.items))for(const it of obj.items)delete it._status;obj.updated=Date.now();
+ try{await tx('readwrite',s=>s.put(obj));all=sortRecords([obj,...all.filter(a=>a.id!==obj.id)]);list();
  if(window.BenchSync)window.BenchSync.onLocalSave(obj.id);
- if(ver===revision&&r.id===obj.id){dirty=false;r.updated=obj.updated;$('state').textContent=stateLabel(r)}
+ if(ver===revision&&r.id===obj.id){dirty=false;delete r._manualNew;r.updated=obj.updated;$('state').textContent=stateLabel(r)}
  return true}
  catch(e){$('state').textContent='保存失败';toast('保存失败，请检查可用空间、退出隐私浏览并备份。');return false}
 }
@@ -89,15 +120,255 @@ function refreshFilterOptions(timeSel,typeSel,curTime,curType){
   typeSel.value=opts.some(([v])=>v===curType)?curType:'all';
  }
 }
-function makeTile(a){
- const b=document.createElement('button');
- b.className='tile'+(a.id===r?.id?' on':'');
- b.textContent=a.title||a.expType||kinds[a.type]?.[1]||'未命名实验';
+function closeTileMenu(){
+ menuRecordId=null;
+ const m=$('tileMenu');
+ if(m){m.hidden=true;m.replaceChildren();}
+ for(const el of document.querySelectorAll('.tile.menuOpen'))el.classList.remove('menuOpen');
+}
+async function renameRecord(id){
+ const recObj=all.find(x=>x.id===id)||(r?.id===id?r:null);
+ if(!recObj)return;
+ closeTileMenu();
+ const cur=recObj.title||'';
+ dialog('重命名实验',
+  '<form id="renameForm"><input id="renameInput" maxlength="120" value="'+esc(cur)+'" placeholder="输入实验名称">'+
+  '<div class="row" style="margin-top:8px"><i></i><button type="button" id="renameCancel" class="ghostBtn">取消</button><button type="submit" class="primary pillBtn">保存</button></div></form>'
+ );
+ const inp=$('renameInput');
+ if(inp){inp.focus();inp.select();}
+ $('renameCancel').onclick=()=>$('modal').close();
+ $('renameForm').onsubmit=async e=>{
+  e.preventDefault();
+  const nextTitle=(inp?.value||'').trim();
+  if(r?.id===id){
+   r.title=nextTitle;
+   if($('title'))$('title').value=nextTitle;
+   await save();
+   $('modal').close();
+   return;
+  }
+  const copy=normalizeRecord(JSON.parse(JSON.stringify(recObj)));
+  copy.title=nextTitle;
+  copy.updated=Date.now();
+  await tx('readwrite',s=>s.put(copy));
+  all=sortRecords([copy,...all.filter(a=>a.id!==id)]);
+  if(window.BenchSync)window.BenchSync.onLocalSave(id);
+  $('modal').close();
+  list();
+  toast('已重命名');
+ };
+}
+async function duplicateRecord(id){
+ const src=all.find(x=>x.id===id)||(r?.id===id?r:null);
+ if(!src)return;
+ closeTileMenu();
+ if(dirty&&!await save())return;
+ const freshSrc=all.find(x=>x.id===id)||src;
+ const copy=normalizeRecord(JSON.parse(JSON.stringify(freshSrc)));
+ copy.id=uid();
+ copy.title=(freshSrc.title||freshSrc.expType||kinds[freshSrc.type]?.[1]||'未命名实验')+' · 副本';
+ copy.date=todayIso();
+ copy.ok=false;
+ copy.draft='';
+ delete copy.previous;
+ delete copy._manualNew;
+ if(Array.isArray(copy.items))for(const it of copy.items)delete it._status;
+ copy.updated=Date.now();
+ const baseOrder=all.map(x=>x.id);
+ const idx=baseOrder.indexOf(id);
+ if(idx>=0)baseOrder.splice(idx+1,0,copy.id);else baseOrder.unshift(copy.id);
+ customOrder=baseOrder;saveOrder();
+ if(pinnedSet.has(id)){pinnedSet.add(copy.id);savePinned();}
+ await tx('readwrite',s=>s.put(copy));
+ all=sortRecords([copy,...all]);
+ if(window.BenchSync)window.BenchSync.onLocalSave(copy.id);
+ await loadRecord(copy.id);
+ toast('已复制为新实验');
+}
+async function deleteRecordById(id,recObj=null){
+ const target=recObj||all.find(x=>x.id===id)||(r?.id===id?r:null);
+ const name=(target?.title||target?.expType||kinds[target?.type]?.[1]||'本条记录').trim();
+ if(!confirm('删除「'+name+'」和它的标签照片？删除后无法撤销。'))return false;
+ closeTileMenu();
+ const isCurrent=r?.id===id;
+ if(isCurrent){clearTimeout(timer);dirty=false;}
+ await tx('readwrite',s=>s.delete(id));
+ all=all.filter(a=>a.id!==id);
+ pruneOrderId(id);
+ if(window.BenchSync)window.BenchSync.onLocalDelete(id);
+ if(isCurrent)await loadRecord(all[0]?.id);
+ else list();
+ return true;
+}
+function reorderRecord(fromId,toId,pos){
+ if(!fromId||!toId||fromId===toId)return;
+ const fromRec=all.find(x=>x.id===fromId),toRec=all.find(x=>x.id===toId);
+ if(!fromRec||!toRec)return;
+ if(listMode==='time'&&fromRec.date!==toRec.date){
+  listMode='all';try{localStorage.setItem('bench.ui.listMode','all');}catch{}
+  toast('已切换至「全部」视图并保存自定义顺序');
+ }else if(listMode==='type'&&recordTypeLabel(fromRec)!==recordTypeLabel(toRec)){
+  listMode='all';try{localStorage.setItem('bench.ui.listMode','all');}catch{}
+  toast('已切换至「全部」视图并保存自定义顺序');
+ }
+ const shouldPin=pinnedSet.has(toId);
+ if(pinnedSet.has(fromId)!==shouldPin){
+  if(shouldPin)pinnedSet.add(fromId);else pinnedSet.delete(fromId);
+  savePinned();
+ }
+ const ordered=all.map(x=>x.id).filter(x=>x!==fromId);
+ const targetIdx=ordered.indexOf(toId);
+ if(targetIdx<0)return;
+ ordered.splice(pos==='before'?targetIdx:targetIdx+1,0,fromId);
+ customOrder=ordered;
+ saveOrder();
+ all=sortRecords(all);
+ list();
+}
+function openTileMenu(id,anchorBtn,tileEl){
+ const recObj=all.find(x=>x.id===id)||(r?.id===id?r:null);
+ if(!recObj)return;
+ const m=$('tileMenu');if(!m)return;
+ closeTileMenu();
+ menuRecordId=id;
+ tileEl?.classList.add('menuOpen');
+ const addItemBtn=(label,cls,fn)=>{
+  const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');
+  if(cls)b.className=cls;
+  b.textContent=label;
+  b.onclick=()=>{closeTileMenu();fn();};
+  m.append(b);
+ };
+ addItemBtn('重命名','',()=>renameRecord(id));
+ addItemBtn(pinnedSet.has(id)?'取消置顶':'置顶','',()=>{
+  if(pinnedSet.has(id))pinnedSet.delete(id);else pinnedSet.add(id);
+  savePinned();all=sortRecords(all);list();
+ });
+ addItemBtn('复制为新实验','',()=>duplicateRecord(id));
+ if(recObj.ok&&recObj.draft&&recObj.draft.trim()){
+  addItemBtn('导出 Word (.docx)','',()=>download(docx(exportLines(recObj)),recObj.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+ }
+ const sep=document.createElement('div');sep.className='menuSep';m.append(sep);
+ addItemBtn('删除记录','danger',()=>deleteRecordById(id,recObj));
+ m.hidden=false;
+ const rect=anchorBtn.getBoundingClientRect();
+ const mw=m.offsetWidth||156,mh=m.offsetHeight||180;
+ const left=Math.max(8,Math.min(window.innerWidth-mw-8,rect.right+6));
+ const top=Math.max(8,Math.min(window.innerHeight-mh-8,rect.top));
+ m.style.left=left+'px';
+ m.style.top=top+'px';
+}
+document.addEventListener('pointerdown',e=>{
+ const m=$('tileMenu');if(!m||m.hidden)return;
+ if(e.target.closest('#tileMenu')||e.target.closest('.tileMore'))return;
+ closeTileMenu();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTileMenu();});
+if($('list'))$('list').addEventListener('scroll',closeTileMenu,{passive:true});
+window.addEventListener('resize',closeTileMenu);
+function makeTile(a,allowActions=true){
+ const row=document.createElement('div');
+ row.className='tile'+(a.id===r?.id?' on':'')+(menuRecordId===a.id?' menuOpen':'');
+ row.dataset.id=a.id;
+ row.ondragstart=e=>e.preventDefault();
+ const main=document.createElement('button');
+ main.type='button';
+ main.className='tileMain';
+ const titleRow=document.createElement('span');
+ titleRow.className='tileTitle';
+ if(pinnedSet.has(a.id)){
+  const pin=document.createElement('span');pin.className='pinMark';pin.textContent='📌';pin.title='已置顶';
+  titleRow.append(pin);
+ }
+ const titleText=document.createElement('span');
+ titleText.className='tileTitleText';
+ titleText.textContent=a.title||a.expType||kinds[a.type]?.[1]||'未命名实验';
+ titleRow.append(titleText);
  const sub=document.createElement('small');
- sub.textContent=a.date+(a.expType?'   ·   '+a.expType:(a.type?'   ·   '+a.type:''))+'   ·   '+a.items.length+' 项试剂';
- b.append(sub);
- b.onclick=()=>loadRecord(a.id);
- return b;
+ const parts=[a.date];
+ if(a.expType)parts.push(a.expType);else if(a.type)parts.push(a.type);
+ if(a.items.length)parts.push(a.items.length+' 项试剂');
+ sub.textContent=parts.join(' · ');
+ main.append(titleRow,sub);
+ main.onclick=()=>loadRecord(a.id);
+ row.append(main);
+ if(allowActions){
+  const more=document.createElement('button');
+  more.type='button';
+  more.className='tileMore';
+  more.textContent='⋯';
+  more.title='点击打开菜单 · 按住拖动排序';
+  more.setAttribute('aria-label','更多操作或拖动排序');
+  let suppressClick=false;
+  more.onpointerdown=e=>{
+   if(e.button!==0)return;
+   const startX=e.clientX,startY=e.clientY;
+   let dragging=false,targetId=null,dropPos='before',dropEl=null;
+   const clearDrop=()=>{
+    if(dropEl){dropEl.classList.remove('dropBefore','dropAfter');dropEl=null;}
+   };
+   const onMove=ev=>{
+    if(!dragging){
+     if(Math.hypot(ev.clientX-startX,ev.clientY-startY)<5)return;
+     dragging=true;
+     closeTileMenu();
+     row.classList.add('tileDragging');
+     document.body.classList.add('reordering');
+    }
+    const listEl=$('list');
+    if(listEl){
+     const lb=listEl.getBoundingClientRect();
+     if(ev.clientY<lb.top+34)listEl.scrollTop-=10;
+     else if(ev.clientY>lb.bottom-34)listEl.scrollTop+=10;
+    }
+    const siblings=Array.from(row.parentElement?.children||[]).filter(el=>el.classList?.contains('tile')&&el!==row);
+    let best=null,bestDist=Infinity,bestPos='before';
+    for(const s of siblings){
+     const b=s.getBoundingClientRect();
+     const mid=b.top+b.height/2;
+     const dist=Math.abs(ev.clientY-mid);
+     if(dist<bestDist){bestDist=dist;best=s;bestPos=ev.clientY<mid?'before':'after';}
+    }
+    clearDrop();
+    if(best){
+     best.classList.add(bestPos==='before'?'dropBefore':'dropAfter');
+     dropEl=best;targetId=best.dataset.id;dropPos=bestPos;
+    }else{
+     targetId=null;
+    }
+   };
+   const finish=()=>{
+    window.removeEventListener('pointermove',onMove);
+    window.removeEventListener('pointerup',onUp);
+    window.removeEventListener('pointercancel',onCancel);
+    row.classList.remove('tileDragging');
+    document.body.classList.remove('reordering');
+    clearDrop();
+   };
+   const onUp=()=>{
+    const didDrag=dragging,to=targetId,pos=dropPos;
+    finish();
+    if(didDrag){
+     suppressClick=true;
+     setTimeout(()=>{suppressClick=false;},0);
+     if(to&&to!==a.id)reorderRecord(a.id,to,pos);
+    }
+   };
+   const onCancel=()=>finish();
+   window.addEventListener('pointermove',onMove);
+   window.addEventListener('pointerup',onUp);
+   window.addEventListener('pointercancel',onCancel);
+  };
+  more.onclick=e=>{
+   e.stopPropagation();
+   if(suppressClick){suppressClick=false;return;}
+   if(menuRecordId===a.id&&!$('tileMenu')?.hidden){closeTileMenu();return;}
+   openTileMenu(a.id,more,row);
+  };
+  row.append(more);
+ }
+ return row;
 }
 function list(target='list',q=$('search').value,opts={}){
  const el=$(target);if(!el)return;
@@ -123,15 +394,14 @@ function list(target='list',q=$('search').value,opts={}){
  }
  if(isMain&&$('listMeta')){
   const meta=$('listMeta'),hasFilter=Boolean(query||tf!=='all'||tp!=='all');
-  meta.hidden=!all.length&&!hasFilter;
+  meta.hidden=!hasFilter;
   meta.replaceChildren();
-  const txt=document.createElement('span');
-  txt.textContent=hasFilter?('匹配 '+filtered.length+' / '+all.length+' 条'):('共 '+all.length+' 项实验');
-  meta.append(txt);
   if(hasFilter){
+   const txt=document.createElement('span');
+   txt.textContent='匹配 '+filtered.length+' / '+all.length+' 条';
    const reset=document.createElement('button');reset.type='button';reset.className='linkBtn';reset.textContent='重置筛选';
    reset.onclick=()=>{$('search').value='';filterTime='all';filterType='all';list();};
-   meta.append(reset);
+   meta.append(txt,reset);
   }
  }
  el.replaceChildren();
@@ -140,7 +410,7 @@ function list(target='list',q=$('search').value,opts={}){
   return;
  }
  if(mode==='all'){
-  for(const a of filtered)el.append(makeTile(a));
+  for(const a of filtered)el.append(makeTile(a,isMain));
   return;
  }
  const groups=new Map();
@@ -165,7 +435,7 @@ function list(target='list',q=$('search').value,opts={}){
   const titleSpan=document.createElement('span');titleSpan.textContent=grp.label;
   const countSpan=document.createElement('span');countSpan.className='groupCount';countSpan.textContent=String(grp.rows.length);
   sum.append(titleSpan,countSpan);det.append(sum);
-  for(const a of grp.rows)det.append(makeTile(a));
+  for(const a of grp.rows)det.append(makeTile(a,isMain));
   el.append(det);
  }
 }
@@ -182,7 +452,7 @@ $('archive').onclick=()=>{
  let mMode=listMode,mTime=filterTime,mType=filterType;
  dialog('我的实验',
   '<input id="find" placeholder="搜索标题、货号或内容">'+
-  '<div class="listMode" id="mListMode"><button type="button" data-mode="all">全部</button><button type="button" data-mode="time">按时间</button><button type="button" data-mode="type">按类型</button></div>'+
+  '<div class="listMode" id="mListMode"><button type="button" data-mode="all">全部</button><button type="button" data-mode="time">时间</button><button type="button" data-mode="type">类型</button></div>'+
   '<div class="filterBar"><select id="mFilterTime"></select><select id="mFilterType"></select></div>'+
   '<div id="results"></div>'
  );
@@ -198,28 +468,42 @@ $('archive').onclick=()=>{
  $('mFilterType').onchange=e=>{mType=e.target.value;draw();};
  draw();
 };
-async function loadRecord(id){
+async function loadRecord(id,opts={}){
  if(dirty&&!await save())return;
- if(rec)rec.stop();$('modal').close();
+ if(rec)rec.stop();$('modal').close();ocrQueue.length=0;
  r=id?normalizeRecord(JSON.parse(JSON.stringify(all.find(x=>x.id===id)))):fresh();
+ if(!id&&opts&&opts.manual)r._manualNew=true;
  if($('refStatus')){$('refStatus').textContent='';$('refStatus').className='syncStatus'}
  if($('refExtra'))$('refExtra').value='';
- render();show(false);window.scrollTo(0,0)
+ render();show(false);window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0)
 }
 function updateTypeBadge(){
  const b=$('typeBadge');if(!b)return;
  const t=(r.expType||'').trim();
- b.textContent=t?('实验类型：'+t):'整理口述后自动归纳实验类型';
+ b.textContent=t||'自动归纳实验类型';
  b.classList.toggle('detected',!!t);
 }
+function updateDetailSummary(){
+ const el=$('detailSummary');if(!el||!r)return;
+ const parts=[];
+ if((r.expType||'').trim())parts.push(r.expType.trim());
+ if((r.samples||'').trim())parts.push(r.samples.trim());
+ const stepCnt=String(r.steps||'').split(/\r?\n/).filter(v=>v.trim()).length;
+ if(stepCnt)parts.push(stepCnt+' 步');
+ if((r.device||'').trim()&&parts.length<3)parts.push(r.device.trim());
+ el.textContent=parts.length?parts.join(' · '):'整理口述后自动展开';
+}
+if($('typeBadge'))$('typeBadge').onclick=()=>{show(false);if($('detailBox'))$('detailBox').open=true;$('expType')?.scrollIntoView({block:'center'});$('expType')?.focus();};
 function render(){
  for(const k of fields)if($(k))$(k).value=r[k];$('code').textContent=r.id;$('state').textContent=stateLabel(r);
- updateTypeBadge();items();list();$('ok').checked=r.ok
+ updateTypeBadge();updateDetailSummary();
+ if($('detailBox'))$('detailBox').open=Boolean((r.expType||'').trim()||(r.samples||'').trim()||(r.device||'').trim()||(r.steps||'').trim()||(r.notes||'').trim());
+ if($('notesBox'))$('notesBox').open=Boolean((r.notes||'').trim());
+ items();list();$('ok').checked=r.ok
 }
-$('new').onclick=$('add').onclick=()=>loadRecord();
-$('del').onclick=async()=>{if(!confirm('删除本条记录和它的标签照片？删除后无法撤销。'))return;
- clearTimeout(timer);dirty=false;let id=r.id;await tx('readwrite',s=>s.delete(id));all=all.filter(a=>a.id!==id);if(window.BenchSync)window.BenchSync.onLocalDelete(id);await loadRecord(all[0]?.id)};
-for(const k of fields)if($(k))$(k).oninput=()=>{r[k]=$(k).value;mark(!['draft','title','date','notes'].includes(k));if(k==='expType')updateTypeBadge();if(k==='lang')writing()};
+$('new').onclick=$('add').onclick=()=>loadRecord(undefined,{manual:true});
+$('del').onclick=()=>deleteRecordById(r.id,r);
+for(const k of fields)if($(k))$(k).oninput=()=>{r[k]=$(k).value;mark(!['draft','title','date','notes'].includes(k));if(k==='expType')updateTypeBadge();if(['expType','samples','device','steps','notes'].includes(k))updateDetailSummary();if(k==='lang')writing()};
 $('sample').onclick=async()=>{if(dirty||r.updated)await loadRecord();if(dirty)return;r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';render();mark();$('parse').click()};
 $('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');
@@ -253,7 +537,8 @@ function speakText(id,t){if(r.id!==id)return;if(t){r.raw+=(r.raw?'\n':'')+t;$('r
 window.voiceResult=speakText;
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
 const keyboard=()=>{$('raw').focus();toast('请点系统键盘的麦克风，Windows 可按 Win + H')};
-$('hint').textContent='可用键盘听写或 Win + H。语音服务可能联网，整理在本机完成。';
+$('hint').textContent='Win + H 可系统听写，本地自动整理';
+$('speak').title='Win + H 可调用系统听写';
 if(!A&&(!isSecureContext||!Speech||/iPhone|iPad/.test(navigator.userAgent)))$('speak').textContent='键盘听写';
 $('speak').onclick=()=>{
  if(A){A.dictate(r.id);return}
@@ -261,8 +546,8 @@ $('speak').onclick=()=>{
  if(rec){rec.stop();return}
  const id=r.id;rec=new Speech();rec.lang='zh-CN';rec.continuous=true;
  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)speakText(id,e.results[i][0].transcript)};
- rec.onerror=keyboard;rec.onend=()=>{rec=null;$('speak').textContent='🎙 开始口述'};
- try{rec.start();$('speak').textContent='■ 结束口述'}catch{rec=null;keyboard()}
+ rec.onerror=keyboard;rec.onend=()=>{rec=null;$('speak').textContent='🎙 口述'};
+ try{rec.start();$('speak').textContent='■ 结束'}catch{rec=null;keyboard()}
 };
 function matchItem(x){
  const eq=(s,t)=>s.toLowerCase().trim()===t.toLowerCase().trim();
@@ -274,22 +559,19 @@ function matchItem(x){
 function fill(x){const vals=labelData(x.ocr);for(const k in vals){if(/\[object Object\]/i.test(String(x[k]||'')))x[k]='';if(vals[k]&&!x[k])x[k]=vals[k]}x.use=false;mark();items()}
 function items(){
  $('items').replaceChildren();
+ if($('itemCount')){$('itemCount').hidden=!r.items.length;$('itemCount').textContent=String(r.items.length);}
+ if(!r.items.length)return;
  r.items.forEach((x,n)=>{
- let el=document.createElement('div');el.className='card';
+ let el=document.createElement('div');el.className='card';el.dataset.idx=String(n);
  el.innerHTML='<div class="row"><b>试剂 '+(n+1)+'</b><i></i><button class="camera">拍摄</button><button class="album">选照片</button><button class="remove danger">移除</button></div><input hidden type="file" accept="image/*"><img alt="试剂标签" hidden><div class="sub status"></div><textarea placeholder="照片识别文字，也可以粘贴标签内容" rows="2"></textarea><div class="row"><button class="read">提取标签字段</button><button class="retry">重新识别</button></div><div class="grid"></div><div class="match sub"></div><label class="check"><input type="checkbox">已核对，写入本次 Methods</label>';
  const q=s=>el.querySelector(s),file=q('[type=file]'),check=q('[type=checkbox]');
  if(x.photo){q('img').src=x.photo;q('img').hidden=false}
+ if(x._status)q('.status').textContent=x._status;
  q('.retry').hidden=!x.photo;q('.retry').onclick=()=>ocr(x);
  q('.camera').onclick=()=>{file.setAttribute('capture','environment');file.click()};
  q('.album').onclick=()=>{file.removeAttribute('capture');file.click()};
 
- file.onchange=async()=>{if(!file.files.length)return;try{
- const img=new Image(),url=URL.createObjectURL(file.files[0]);img.src=url;await img.decode();URL.revokeObjectURL(url);
- const c=document.createElement('canvas'),scale=Math.min(1,1900/Math.max(img.width,img.height));c.width=img.width*scale;c.height=img.height*scale;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
- if(!r.items.includes(x))return;
- if((x.photo||x.ocr||Object.keys(labels).some(k=>x[k]))&&!confirm('新照片将重置这张试剂卡的字段，是否继续？'))return;
- Object.assign(x,item(),{photo:c.toDataURL('image/jpeg',.9)});mark();items();ocr(x)
- }catch{toast('图片无法解码，请使用 JPG 或 PNG 格式')}};
+ file.onchange=()=>{const files=Array.from(file.files||[]);file.value='';if(files.length)importImageFiles(files,x);};
  q('textarea').value=x.ocr;q('textarea').oninput=e=>{x.ocr=e.target.value;x.use=check.checked=false;mark()};
  q('.read').onclick=()=>fill(x);
  q('.remove').onclick=()=>{if(confirm('移除这张试剂卡？')){r.items.splice(n,1);items();mark()}};
@@ -307,10 +589,130 @@ function items(){
  })
 }
 $('addItem').onclick=()=>{r.items.push(item());items();mark();$('items').lastChild.scrollIntoView({block:'center'})};
-async function ocr(x){
- if(ocrBusy)return toast('上一张正在识别，请稍后点重新识别');
- ocrBusy=true;let w,aiErr='';const src=x.photo;
- function status(t){let card=$('items').children[r.items.indexOf(x)];if(card)card.querySelector('.status').textContent=t}
+const isImageFile=f=>Boolean(f&&(String(f.type||'').startsWith('image/')||/\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(f.name||'')));
+async function fileToJpegDataUrl(file){
+ const img=new Image(),url=URL.createObjectURL(file);
+ try{
+  img.src=url;await img.decode();
+  const c=document.createElement('canvas'),scale=Math.min(1,1900/Math.max(img.width,img.height));
+  c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.9);
+ }finally{URL.revokeObjectURL(url);}
+}
+async function importImageFiles(fileList,targetItem=null){
+ const files=Array.from(fileList||[]).filter(isImageFile);
+ if(!files.length){toast('请拖入或选择图片文件（JPG / PNG / WebP）');return;}
+ if($('writing')&&!$('writing').hidden)show(false);
+ const isPopulated=x=>Boolean(x&&(x.photo||x.ocr||Object.keys(labels).some(k=>x[k])));
+ if(targetItem&&r.items.includes(targetItem)&&files.length===1){
+  if(isPopulated(targetItem)&&!confirm('新照片将重置这张试剂卡的字段，是否继续？'))return;
+  try{
+   const photo=await fileToJpegDataUrl(files[0]);
+   if(!r.items.includes(targetItem))return;
+   Object.assign(targetItem,item(),{photo});
+   mark();items();ocr(targetItem);
+  }catch{toast('图片无法解码，请使用 JPG 或 PNG 格式');}
+  return;
+ }
+ const added=[];let decodeErrors=0,usedTarget=false;
+ for(const f of files){
+  let photo;
+  try{photo=await fileToJpegDataUrl(f);}catch{decodeErrors++;continue;}
+  if(!usedTarget&&targetItem&&r.items.includes(targetItem)&&!isPopulated(targetItem)){
+   Object.assign(targetItem,item(),{photo});
+   added.push(targetItem);usedTarget=true;
+  }else{
+   if(r.items.length>=60){toast('单条实验最多添加 60 张试剂卡');break;}
+   const x=Object.assign(item(),{photo});
+   r.items.push(x);added.push(x);
+  }
+ }
+ if(!added.length){if(decodeErrors)toast('图片无法解码，请使用 JPG 或 PNG 格式');return;}
+ mark();items();
+ for(const x of added)ocr(x);
+ $('items').lastChild?.scrollIntoView?.({block:'nearest'});
+ if(added.length>1)toast('已导入 '+added.length+' 张照片，正在依次识别…');
+}
+const isMobileDevice=Boolean(A||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+const photoBtnLabel=isMobileDevice?'📷 拍照':'📷 传图';
+const photoBtnTip=isMobileDevice?'直接调用手机相机拍照并自动识别':'选择图片，或直接拖入/粘贴（Ctrl+V）试剂照片';
+for(const btn of [$('quickPhoto'),$('reagentPhoto')]){
+ if(!btn)continue;
+ btn.textContent=photoBtnLabel;btn.title=photoBtnTip;
+ btn.onclick=()=>{(isMobileDevice?$('quickCam'):$('quickPick'))?.click();};
+}
+for(const inp of [$('quickCam'),$('quickPick')]){
+ if(!inp)continue;
+ inp.onchange=()=>{const files=Array.from(inp.files||[]);inp.value='';if(files.length)importImageFiles(files);};
+}
+let dragDepth=0;
+const hasFileDrag=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
+function clearDropUi(){
+ if($('dropOverlay'))$('dropOverlay').hidden=true;
+ for(const el of document.querySelectorAll('.card.dropTarget'))el.classList.remove('dropTarget');
+}
+window.addEventListener('dragenter',e=>{
+ if($('modal')?.open||!hasFileDrag(e))return;
+ e.preventDefault();dragDepth++;
+ if($('dropOverlay'))$('dropOverlay').hidden=false;
+});
+window.addEventListener('dragover',e=>{
+ if($('modal')?.open||!hasFileDrag(e))return;
+ e.preventDefault();
+ if(e.dataTransfer)e.dataTransfer.dropEffect='copy';
+ const card=e.target?.closest?.('.card');
+ for(const el of document.querySelectorAll('.card.dropTarget'))if(el!==card)el.classList.remove('dropTarget');
+ if(card)card.classList.add('dropTarget');
+});
+window.addEventListener('dragleave',e=>{
+ if(!hasFileDrag(e))return;
+ dragDepth=Math.max(0,dragDepth-1);
+ if(dragDepth===0)clearDropUi();
+});
+window.addEventListener('drop',e=>{
+ if($('modal')?.open||!hasFileDrag(e)){dragDepth=0;clearDropUi();return;}
+ e.preventDefault();dragDepth=0;
+ const card=e.target?.closest?.('.card');
+ const targetItem=card?r.items[Number(card.dataset.idx)]:null;
+ clearDropUi();
+ importImageFiles(e.dataTransfer?.files,targetItem);
+});
+window.addEventListener('blur',()=>{dragDepth=0;clearDropUi();});
+document.addEventListener('paste',e=>{
+ if($('modal')?.open)return;
+ const files=[];
+ for(const it of Array.from(e.clipboardData?.items||[])){
+  if(it.kind==='file'){const f=it.getAsFile();if(isImageFile(f))files.push(f);}
+ }
+ if(!files.length){
+  for(const f of Array.from(e.clipboardData?.files||[]))if(isImageFile(f))files.push(f);
+ }
+ if(!files.length)return;
+ e.preventDefault();
+ importImageFiles(files);
+});
+function setCardStatus(x,t){x._status=t;let card=$('items').children[r.items.indexOf(x)];if(card)card.querySelector('.status').textContent=t;}
+function ocr(x){
+ if(!x||!x.photo)return;
+ if(!ocrQueue.includes(x))ocrQueue.push(x);
+ if(ocrBusy)setCardStatus(x,'排队等待识别…');
+ drainOcrQueue();
+}
+async function drainOcrQueue(){
+ if(ocrBusy)return;
+ ocrBusy=true;
+ try{
+  while(ocrQueue.length){
+   const next=ocrQueue.shift();
+   if(!r||!r.items.includes(next)||!next.photo)continue;
+   await runOcrOne(next);
+  }
+ }finally{ocrBusy=false;}
+}
+async function runOcrOne(x){
+ let w,aiErr='';const src=x.photo;
+ const status=t=>setCardStatus(x,t);
  try{
   if(window.BenchAI&&window.BenchAI.isVisionReady()){
    status('AI 正在识别试剂标签…');
@@ -354,13 +756,13 @@ async function ocr(x){
   x.ocr=result.data.text.trim();fill(x);
   status(aiErr?('AI 识图失败（'+aiErr+'），当前为本机离线 OCR 兜底结果（对反光/曲面瓶身识别率较低，请检查顶部 AI 设置或点重新识别）。'):(x.ocr?'已提取候选，请与照片核对。':'未读出文字，请补拍或手填。'))
  }catch(e){status((aiErr?'AI 识图失败（'+aiErr+'），':'')+'本机识别失败，可手动输入或重新识别。');console.error(e)}
- finally{ocrBusy=false;if(w)w.terminate()}
+ finally{if(w)w.terminate()}
 }
 function show(v){
  $('entry').hidden=v;$('writing').hidden=!v;$('paper').classList.toggle('on',v);$('record').classList.toggle('on',!v);
  if(v){writing();runPubmedSearch(false);}
 }
-$('paper').onclick=$('next').onclick=()=>{show(true);window.scrollTo(0,0)};
+$('paper').onclick=$('next').onclick=()=>{show(true);window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0)};
 $('record').onclick=()=>show(false);
 function sameRef(a,b){
  if(!a||!b)return false;
@@ -377,13 +779,14 @@ function writing(){
  if($('refSummary')){
   if(summary){
    const chips=(summary.reagentTerms||[]).slice(0,10).map(t=>'<span class="tagChip">'+esc(t)+'</span>').join('');
-   $('refSummary').innerHTML='<p class="syncStatus" style="margin:0"><b>系统自动归纳：</b>'+esc(summary.experimentNameZh)+(summary.experimentNameEn?'（'+esc(summary.experimentNameEn)+'）':'')+'</p>'+(chips?'<div style="margin-top:6px"><small class="sub">提取试剂/关键词：</small>'+chips+'</div>':'<p class="sub" style="margin-top:4px">暂未提取到特定英文试剂词，将按实验方法检索。</p>')+(isStale?'<p class="warn" style="margin-top:8px">实验步骤或已核对试剂已修改，建议点击下方按钮重新检索最新的 PubMed Methods 片段。</p>':'');
+   const enSuffix=summary.experimentNameEn&&!String(summary.experimentNameZh||'').includes(summary.experimentNameEn)?'（'+summary.experimentNameEn+'）':'';
+   $('refSummary').innerHTML='<p class="syncStatus" style="margin:0"><b>系统自动归纳：</b>'+esc(summary.experimentNameZh)+esc(enSuffix)+'</p>'+(chips?'<div style="margin-top:6px"><small class="sub">提取试剂/关键词：</small>'+chips+'</div>':'<p class="sub" style="margin-top:4px">暂未提取到特定英文试剂词，将按实验方法检索。</p>')+(isStale?'<p class="warn" style="margin-top:8px">实验步骤或已核对试剂已修改，建议点击下方按钮重新检索最新的 PubMed Methods 片段。</p>':'');
   }else{
    $('refSummary').innerHTML='<p class="sub" style="margin:0">请先填写实验过程与试剂信息。</p>';
   }
  }
  if(!Array.isArray(r.refCandidates)||!r.refCandidates.length){
-  $('refs').innerHTML='<p class="sub">尚未匹配 PubMed 参考片段。点击上方「检索 PubMed 最相近 Methods 片段」将自动检索高影响因子期刊并提取最相近的 Methods 小节；也可直接勾选下方确认后撰写。</p>';
+  $('refs').innerHTML='<p class="sub">尚未匹配 PubMed 参考片段。点击上方「检索文献」将自动检索高影响因子期刊并提取最相近的 Methods 小节；也可直接勾选下方确认后撰写。</p>';
  }else{
   $('refs').innerHTML=r.refCandidates.map((p,n)=>{
    const checked=sameRef(r.refPaper,p);
@@ -442,7 +845,7 @@ async function runPubmedSearch(force=false){
   }
  }finally{
   pubmedBusy=false;
-  if(btn){btn.disabled=false;btn.textContent='检索 PubMed 最相近 Methods 片段';}
+  if(btn){btn.disabled=false;btn.textContent='检索文献';}
  }
 }
 if($('searchPubmed'))$('searchPubmed').onclick=()=>runPubmedSearch(true);
@@ -481,7 +884,7 @@ function download(bytes,name,type){
 }
 $('word').onclick=()=>{if(r.ok&&r.draft.trim())download(docx(exportLines(r)),r.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')};
 $('copy').onclick=async()=>{if(!r.draft.trim())return;const t=exportLines(r).join('\n\n');try{if(A)A.copy(t);else await navigator.clipboard.writeText(t);toast('已复制正文和出处')}catch{dialog('长按复制','<textarea rows="12"></textarea>');$('inside').firstChild.value=t;$('inside').firstChild.select()}};
-$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button><button id="openAiFromTools" style="flex:1">AI 模型设置</button></div><p>数据优先保存于本机；连接「同步」后可与电脑/手机双向同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。若启用国内大模型 AI，可自动分离流程与情绪/日程并生成 SCI 级 Methods；未启用 AI 时仅作本机基础分段。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">版本：V1.5（支持电脑端免跨域直连智谱/DeepSeek 及云端同步；关闭主窗口后服务常驻右下角托盘）</p>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
+$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();const changelogHtml=APP_CHANGELOG.map(([v,items])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button><button id="openAiFromTools" style="flex:1">AI 模型设置</button></div><p>数据优先保存于本机；连接「同步」后可与电脑/手机双向同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。若启用国内大模型 AI，可自动分离流程与情绪/日程并生成 SCI 级 Methods；未启用 AI 时仅作本机基础分段。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">当前版本：v'+APP_VERSION+'（支持电脑端免跨域直连智谱/DeepSeek 及云端同步；关闭主窗口后服务常驻右下角托盘）</p><details class="pwBox"><summary>更新日志（v'+APP_VERSION+'）</summary><div class="sub" style="margin-top:6px">'+changelogHtml+'</div></details>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
  $('openSyncFromTools').onclick=()=>{if(window.BenchSync&&typeof window.BenchSync.openModal==='function')window.BenchSync.openModal()};
  $('openAiFromTools').onclick=()=>{if(window.BenchAI&&typeof window.BenchAI.openAiModal==='function')window.BenchAI.openAiModal()};
  if($('quitHostBtn'))$('quitHostBtn').onclick=async()=>{if(!confirm('确定要退出电脑端本机后台服务并结束右下角托盘运行吗？'))return;try{await window.BenchSync.postJson('/api/quit',{'Content-Type':'application/json'},{});}catch{}toast('电脑端后台服务已退出');$('modal').close();window.close();};
@@ -497,7 +900,7 @@ $('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();di
   pack.records[i]=normalizeRecord(a);
  }
  if(dirty&&!await save())return;const records=pack.records.filter(a=>!all.some(b=>a.id===b.id));await tx('readwrite',s=>{for(const a of records)s.add(a)});
- all=records.concat(all);if(window.BenchSync)window.BenchSync.onLocalImport(records.map(x=>x.id));await loadRecord(all[0]?.id);toast('新增 '+records.length+' 条记录，未覆盖原记录')
+ all=sortRecords(records.concat(all));if(window.BenchSync)window.BenchSync.onLocalImport(records.map(x=>x.id));await loadRecord(all[0]?.id);toast('新增 '+records.length+' 条记录，未覆盖原记录')
  }catch{alert('导入失败，请检查备份文件、重复编号及本机空间。')}}
 };
 function refreshLanButton(data){
@@ -523,5 +926,5 @@ openDB.onupgradeneeded=()=>{
  if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'id'});
  if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'key'});
 };
-openDB.onsuccess=async()=>{db=openDB.result;all=(await tx('readonly',s=>s.getAll())).map(normalizeRecord).sort((a,b)=>(b.updated||0)-(a.updated||0));await loadRecord(all[0]?.id);if(window.BenchSync)window.BenchSync.init()};
+openDB.onsuccess=async()=>{db=openDB.result;all=sortRecords((await tx('readonly',s=>s.getAll())).map(normalizeRecord));await loadRecord(all[0]?.id);if(window.BenchSync)window.BenchSync.init()};
 openDB.onerror=()=>alert('本机数据库不可用，请检查存储设置');

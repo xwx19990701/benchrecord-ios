@@ -98,7 +98,7 @@ function xml(s){return s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replaceAll(
 function exportLines(r){
  const tp=techNamePair(r);
  const refExcerpt=r.refPaper?.excerpt?'参考原文片段摘录：\n'+String(r.refPaper.excerpt).slice(0,1200):'';
- return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord V1.5  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
+ return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord v1.6.0  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
 }
 function docx(lines){
  const data={},put=(k,v)=>data[k]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+v);

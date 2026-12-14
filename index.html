@@ -1,53 +1,177 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>BenchRecord · 实验记录本</title><meta name="theme-color" content="#113e3a">
-<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css"></head>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BenchRecord · 实验记录本</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
 <body>
-<header><div class="bar"><img src="icon.png" width="38" height="38" alt=""><b>BenchRecord</b><small>V1.5</small><i></i><button id="aiBtn">AI</button><button id="syncBtn">同步</button><button id="lan" hidden>手机</button><button id="tools">更多</button></div></header>
-<main>
-<aside><div class="row"><h2>我的实验</h2><i></i><button class="primary" id="new">＋ 新建</button></div>
-<input type="search" id="search" placeholder="搜索标题、货号或内容">
-<div class="listMode" id="listMode" role="tablist" aria-label="实验分组方式">
- <button type="button" data-mode="all" class="on">全部</button>
- <button type="button" data-mode="time">按时间</button>
- <button type="button" data-mode="type">按类型</button>
+<div class="shell">
+ <aside>
+  <div class="brandRow">
+   <img src="icon.png" width="20" height="20" alt="">
+   <b>BenchRecord</b>
+   <i></i>
+   <button class="newBtn" id="new">＋ 新建</button>
+  </div>
+  <input type="search" id="search" placeholder="搜索实验或货号…">
+  <div class="listMode" id="listMode" role="tablist" aria-label="实验分组方式">
+   <button type="button" data-mode="all" class="on">全部</button>
+   <button type="button" data-mode="time">时间</button>
+   <button type="button" data-mode="type">类型</button>
+  </div>
+  <div class="filterBar">
+   <select id="filterTime" aria-label="按时间筛选"><option value="all">全部时间</option></select>
+   <select id="filterType" aria-label="按实验类型筛选"><option value="all">全部类型</option></select>
+  </div>
+  <div id="listMeta" class="listMeta" hidden></div>
+  <div id="list"></div>
+ </aside>
+
+ <div class="workspace">
+  <header class="topbar">
+   <div class="mobile mobileBrand">
+    <button id="archive" class="ghostBtn">☰ 我的实验</button>
+    <button id="add" class="newBtn">＋</button>
+   </div>
+   <nav aria-label="视图切换">
+    <button id="record" class="on">实验记录</button>
+    <button id="paper">Methods 与来源</button>
+   </nav>
+   <i></i>
+   <div class="topMeta">
+    <small id="state" role="status">尚未保存</small>
+   </div>
+   <div class="topActions">
+    <button id="save" class="ghostBtn">保存</button>
+    <button id="aiBtn" class="ghostBtn">AI</button>
+    <button id="syncBtn" class="ghostBtn">同步</button>
+    <button id="lan" class="ghostBtn" hidden>手机</button>
+    <button id="tools" class="ghostBtn">更多</button>
+   </div>
+  </header>
+
+  <div class="canvasWrap">
+   <section class="canvas">
+    <div class="docHead">
+     <input id="title" placeholder="未命名实验" maxlength="120" aria-label="实验标题">
+     <div class="metaBar">
+      <input id="date" type="date" aria-label="记录日期">
+      <button type="button" id="typeBadge" class="typeBadge" title="点击微调实验种类">自动归纳实验类型</button>
+      <i></i>
+      <button type="button" id="del" class="ghostDanger smBtn">删除</button>
+     </div>
+    </div>
+
+    <div id="entry">
+     <section class="composer">
+      <textarea id="raw" rows="4" placeholder="口述或记录今天的实验过程…&#10;例如：今天做了 WB，样本 A1/A2，12% 分离胶、PVDF 膜、兔抗 GAPDH 1:1000…"></textarea>
+      <div class="composerBar">
+       <button id="speak" class="ghostBtn smBtn">🎙 口述</button>
+       <button type="button" id="quickPhoto" class="ghostBtn smBtn">📷 传图</button>
+       <button id="sample" class="ghostBtn smBtn">示例</button>
+       <span id="hint" class="srOnly"></span>
+       <i></i>
+       <button class="primary pillBtn" id="parse">整理记录 →</button>
+      </div>
+     </section>
+
+     <details id="detailBox" class="disclosure">
+      <summary class="discHead">
+       <span class="discTitle">实验详情</span>
+       <span id="detailSummary" class="discMeta">整理口述后自动展开</span>
+       <span class="discArrow" aria-hidden="true">›</span>
+      </summary>
+      <div class="discBody">
+       <div class="propGrid">
+        <label>实验种类<input id="expType" placeholder="如：蛋白免疫印迹 (Western blotting)"></label>
+        <label>样本或分组<input id="samples" placeholder="样本名称或分组"></label>
+        <label>仪器或软件<input id="device" placeholder="型号或版本"></label>
+       </div>
+       <label>过程记录<span class="fieldTip">每行一步</span><textarea id="steps" rows="5" placeholder="整理口述后在此校对，也可直接输入"></textarea></label>
+       <details id="notesBox" class="subDisclosure">
+        <summary>结果与备注 <span class="fieldTip">不写入 Methods</span></summary>
+        <textarea id="notes" rows="2" placeholder="实验现象、时间节点或下次注意事项"></textarea>
+       </details>
+      </div>
+     </details>
+
+     <section class="sec reagentSec">
+      <div class="secHead">
+       <h2>试剂标签</h2>
+       <span id="itemCount" class="countPill" hidden></span>
+       <i></i>
+       <button type="button" id="reagentPhoto" class="ghostBtn smBtn">📷 传图</button>
+       <button id="addItem" class="ghostBtn smBtn">＋ 添加试剂</button>
+      </div>
+      <div id="items"></div>
+     </section>
+
+     <input id="quickCam" type="file" accept="image/*" capture="environment" hidden>
+     <input id="quickPick" type="file" accept="image/*" multiple hidden>
+
+     <div class="footBar">
+      <span id="code" class="codeTag"></span>
+      <i></i>
+      <button id="next" class="softBtn pillBtn">生成 Methods →</button>
+     </div>
+    </div>
+
+    <div id="writing" hidden>
+     <section class="sec">
+      <div class="secHead">
+       <h2>写作参考</h2>
+      </div>
+      <div id="refSummary" class="softPanel"></div>
+      <div class="row refSearchBar">
+       <input id="refExtra" placeholder="补充英文检索词（可选，逗号分隔）">
+       <button id="searchPubmed" class="primary pillBtn">检索文献</button>
+       <button id="more" class="softBtn pillBtn">PubMed ↗</button>
+      </div>
+      <div id="refStatus" class="syncStatus"></div>
+      <div id="refs"></div>
+     </section>
+
+     <section class="sec">
+      <div class="secHead">
+       <h2>Methods 草稿</h2>
+       <i></i>
+       <select id="lang" aria-label="输出语言"><option value="zh">中文</option><option value="en">English</option></select>
+      </div>
+      <p id="review" class="warn"></p>
+      <label class="check"><input type="checkbox" id="ok">已核对实验种类、步骤与本次使用的试剂</label>
+      <button id="generate" class="primary full lgBtn">根据已核对的记录生成</button>
+      <div id="out" hidden>
+       <textarea id="draft" rows="10" aria-label="方法正文"></textarea>
+       <div id="citation"></div>
+       <div class="row actionRow">
+        <button id="copy" class="softBtn">复制含出处文本</button>
+        <i></i>
+        <button id="word" class="primary pillBtn">导出 Word (.docx)</button>
+       </div>
+      </div>
+     </section>
+    </div>
+   </section>
+  </div>
+ </div>
 </div>
-<div class="filterBar">
- <select id="filterTime" aria-label="按时间筛选"><option value="all">全部时间</option></select>
- <select id="filterType" aria-label="按实验类型筛选"><option value="all">全部类型</option></select>
+
+<div id="dropOverlay" class="dropOverlay" hidden>
+ <div class="dropCard">
+  <div class="dropTitle">松开即可导入试剂标签照片</div>
+  <div class="dropSub">支持一次拖入多张图片 · 自动识别并拆分多瓶试剂</div>
+ </div>
 </div>
-<div id="listMeta" class="listMeta" hidden></div>
-<div id="list"></div>
-<p class="sub">保存在当前设备 · 请定期备份</p></aside>
-<section>
-<div class="row mobile"><button id="archive">☰ 我的实验</button><i></i><button id="add">＋ 新建</button></div>
-<div class="row"><div id="code"></div><i></i><small id="state" role="status">尚未保存</small><button id="save">保存</button></div>
-<input id="title" placeholder="给本次实验起个名字" maxlength="120" aria-label="实验标题">
-<div class="row dateBar"><label class="dateLabel">实验日期<input id="date" type="date" aria-label="记录日期"></label><span id="typeBadge" class="typeBadge">整理口述后自动归纳实验类型</span></div>
-<nav><button id="record" class="on">实验记录</button><button id="paper">Methods 与来源</button></nav>
-<div id="entry">
-<article><div class="row"><h2>口述与笔记</h2><i></i><button id="sample">试填示例</button></div>
-<textarea id="raw" rows="5" placeholder="按自己的习惯说，或在这里输入…&#10;例如：今天做了 WB，样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。"></textarea>
-<div class="row"><button id="speak">🎙 开始口述</button><i></i><button class="primary" id="parse">整理记录 →</button></div>
-<p id="hint" class="sub"></p></article>
-<article><div class="row"><h2>试剂标签</h2><i></i><button id="addItem">＋ 添加试剂</button></div><div id="items"></div>
-<p class="sub">拍照后在本机识别。标签规格与实际使用值分开记录，核对后才能写入 Methods。</p></article>
-<article><h2>本次实验详情</h2><label>实验种类（由口述与笔记自动归纳，可微调）<input id="expType" placeholder="整理口述后自动归纳，如：蛋白免疫印迹 (Western blotting)、RT-qPCR、流式细胞术…"></label><div class="grid"><label>样本或分组<input id="samples" placeholder="按实际记录填写"></label><label>仪器或软件<input id="device" placeholder="名称、型号或版本"></label></div>
-<label>过程记录 · 每行一个事件<textarea id="steps" rows="5" placeholder="整理口述后在这里校对，也可直接输入"></textarea></label>
-<label>结果与备注 · 不写入 Methods<textarea id="notes" rows="2"></textarea></label>
-<div class="row"><button id="del" class="danger">删除记录</button><i></i><button id="next" class="primary">核对并生成 Methods →</button></div></article></div>
-<div id="writing" hidden><article><h2>写作参考 · PubMed 高分文献实时匹配</h2><p class="sub">自动归纳本次实验类型与关键试剂，实时检索 PubMed / PMC 全文中与本实验及试剂最相近的高影响因子文献 Methods 片段，按期刊档次与重合度排序（仅参考写作结构与表达，严禁抄录原文参数）。</p>
-<div id="refSummary" class="syncCard"></div><input id="refExtra" placeholder="补充或微调英文检索词（可选，如 cell line、抗体靶点、试剂品牌，逗号分隔）"><div class="row"><button id="searchPubmed" class="primary">检索 PubMed 最相近 Methods 片段</button><button id="more">在 PubMed 网页查看 ↗</button></div><div id="refStatus" class="syncStatus"></div><div id="refs"></div>
-</article><article><div class="row"><h2>Methods 草稿</h2><i></i><select id="lang"><option value="zh">中文</option><option value="en">English</option></select></div>
-<p id="review" class="warn"></p><label class="check"><input type="checkbox" id="ok">已核对类型、过程和本次使用的试剂</label>
-<button id="generate" class="primary full">根据已核对的记录生成</button>
-<div id="out" hidden><textarea id="draft" rows="9" aria-label="方法正文"></textarea><div id="citation"></div>
-<div class="row"><button id="copy">复制含出处文本</button><i></i><button id="word" class="primary">导出 Word</button></div></div>
-</article></div>
-</section></main>
-<dialog id="modal"><div class="row"><h2 id="caption"></h2><i></i><button id="close">关闭</button></div><div id="inside"></div></dialog>
+<div id="tileMenu" class="tileMenu" hidden role="menu"></div>
+<dialog id="modal"><div class="row modalHead"><h2 id="caption"></h2><i></i><button id="close" class="ghostBtn smBtn">关闭</button></div><div id="inside"></div></dialog>
 <div role="alert" hidden id="toast"></div>
 <script src="vendor/fflate.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/tesseract.min.js"></script>
 <script src="model.js"></script><script src="pubmed.js"></script><script src="app.js"></script><script src="sync.js"></script><script src="ai.js"></script>
-</body></html>
+</body>
+</html>

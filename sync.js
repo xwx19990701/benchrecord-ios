@@ -200,6 +200,7 @@
   syncBusy=true;
   updateChrome();
   let conflicts=0,pulled=0;
+  const hadLocalBefore=all.length>0;
   try{
    if(dirty)await save();
    const st=await loadState(key);
@@ -289,12 +290,13 @@
    lastError='';
 
    // 4. Refresh UI state
-   all=(await tx('readonly',s=>s.getAll())).sort((a,b)=>(b.updated||0)-(a.updated||0));
+   const rawRows=(await tx('readonly',s=>s.getAll())).map(x=>typeof normalizeRecord==='function'?normalizeRecord(x):x);
+   all=typeof window.sortRecords==='function'?window.sortRecords(rawRows):rawRows.sort((a,b)=>(b.updated||0)-(a.updated||0));
    if(!dirty){
     const currentId=r?.id;
     const found=currentId?all.find(x=>x.id===currentId):null;
-    const isEmptyBlank=r&&!r.updated&&!r.raw&&!r.title&&!r.steps&&!(r.items&&r.items.length);
-    if(isEmptyBlank&&all.length){
+    const isEmptyBlank=r&&!r.updated&&!r.raw&&!r.title&&!r.steps&&!r.expType&&!r.samples&&!r.device&&!r.notes&&!(r.items&&r.items.length);
+    if(isEmptyBlank&&!r._manualNew&&!hadLocalBefore&&pulled>0&&all.length){
      r=JSON.parse(JSON.stringify(all[0]));
      render();
     }else if(currentId&&r.updated&&(!found||found.updated!==r.updated)){
