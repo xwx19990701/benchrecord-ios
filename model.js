@@ -32,9 +32,10 @@ function parseNotes(raw,defaultType){
  let samples=get(/(?:样本|样品|分组|sample[s]?)\s*(?:是|为|包括|[:：])\s*([^,;。!\n]+)/i);
  let device=get(/(?:仪器|设备|显微镜|软件|instrument)\s*(?:是|为|[:：])\s*([^,;。!\n]+)/i);
  let notes=[],steps=[];
+ const diaryRe=/^(?:结果|备注|观察结果|提示|待补|明天|计划|希望|就这些)|(?:心里有点|忐忑|有点抖|应该还行|记录一下流程|记录一下时间点|明天继续|背景有点花|今天大概.*点|晚上.*点|早上.*点)/;
  for(let line of s.split(/(?:[。;!\n]+|[,.]?\s*(?:然后|随后|接着|最后)|\.\s+|,(?=样本|样品|仪器|软件|设备|备注|结果|先|我))/)){
   line=line.trim().replace(/^[,、\s]+|[,、\s]+$/g,'');if(!line)continue;
-  if(/^(?:结果|备注|观察结果|提示|待补|明天|计划)/.test(line))notes.push(line);
+  if(diaryRe.test(line))notes.push(line);
   else if(![samples,device].some(v=>v&&line.endsWith(v)&&/^(样本|样品|分组|仪器|设备|显微镜|软件)/.test(line)))steps.push(line);
  }
  return {samples,device,steps:steps.join('\n'),notes:notes.join('\n'),type,ref:papers[1].tags.test(s)?1:0};
@@ -69,7 +70,7 @@ function method(r){
 }
 function xml(s){return s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
 function exportLines(r){
- return [r.title||kinds[r.type][1],r.date+'  /  '+r.id,'Methods  ·  '+kinds[r.type][0],r.draft,'写作参考 · 仅供核对报告结构，不代表复现原文',source(r),'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord V1.0  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
+ return [r.title||kinds[r.type][1],r.date+'  /  '+r.id,'Methods  ·  '+kinds[r.type][0],r.draft,'写作参考 · 仅供核对报告结构，不代表复现原文',source(r),'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord V1.4  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
 }
 function docx(lines){
  const data={},put=(k,v)=>data[k]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+v);

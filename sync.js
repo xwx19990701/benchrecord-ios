@@ -1,8 +1,9 @@
 'use strict';
 (function(){
- const DEFAULT_CLOUD='https://benchrecord.almondhare2048.chatgpt.site';
+ const isLoopbackWin=()=>!A&&(location.hostname==='127.0.0.1'||location.hostname==='localhost')&&['18467','18468','18469'].includes(location.port);
+ const isSelfHostedOrigin=()=>!A&&!isLoopbackWin()&&!/\.github\.io$/i.test(location.hostname)&&location.protocol.startsWith('http');
+ const DEFAULT_CLOUD=isSelfHostedOrigin()?location.origin:'https://benchrecord.fancy-truth-a041.workers.dev';
  const CFG_KEY='bench.sync.cfg';
- const isLoopbackWin=()=>!A&&(location.hostname==='127.0.0.1'||location.hostname==='localhost');
  const normalizeUrl=u=>String(u||'').trim().replace(/\/+$/,'');
  let cfg=loadCfg();
  let syncQueue=Promise.resolve();
@@ -153,9 +154,9 @@
   const btn=$('syncBtn');
   if(btn){
    if(syncBusy)btn.textContent='同步中…';
-   else if(cfg.mode==='cloud'&&cfg.token)btn.textContent=lastError?'云端待重试':'云端已连';
-   else if(cfg.mode==='lan'&&lanBaseUrl())btn.textContent=lastError?'局域网待重试':'局域网已连';
-   else btn.textContent='登录/同步';
+   else if(cfg.mode==='cloud'&&cfg.token)btn.textContent=lastError?'待重试':'云端';
+   else if(cfg.mode==='lan'&&lanBaseUrl())btn.textContent=lastError?'待重试':'局域网';
+   else btn.textContent='同步';
   }
   if($('state')&&r&&!dirty)$('state').textContent=stateText(r);
  }
@@ -390,7 +391,7 @@
 
  function renderSyncModal(){
   const html=
-   '<div class="tabs"><button id="tabCloud" type="button" class="'+(modalTab==='cloud'?'tabOn':'')+'">云端账号同步</button><button id="tabLan" type="button" class="'+(modalTab==='lan'?'tabOn':'')+'">局域网 Wi-Fi 同步</button></div>'+
+   '<div class="tabs"><button id="tabCloud" type="button" class="'+(modalTab==='cloud'?'tabOn':'')+'">云端同步</button><button id="tabLan" type="button" class="'+(modalTab==='lan'?'tabOn':'')+'">局域网同步</button></div>'+
    '<div id="syncBody"></div>';
   dialog('手机 · 电脑多端同步',html);
   $('tabCloud').onclick=()=>{modalTab='cloud';renderSyncModal()};
@@ -413,7 +414,7 @@
     $('cloudSyncBtn').onclick=async()=>{await syncNow({silent:false});if($('modal').open)renderSyncModal()};
     $('cloudLogoutBtn').onclick=async()=>{
      try{await remoteCall('logout')}catch{}
-     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();renderSyncModal();
+     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();window.BenchAI?.checkServerAi?.();renderSyncModal();
     };
     $('syncPwForm').onsubmit=async e=>{
      e.preventDefault();
@@ -440,7 +441,7 @@
     '<label>邮箱账号<input type="email" id="cEmail" required maxlength="254" autocomplete="username" value="'+esc(cfg.email)+'" placeholder="name@university.edu"></label>'+
     '<label>密码（至少 6 位）<input type="password" id="cPass" required minlength="6" maxlength="128" autocomplete="'+(isReg?'new-password':'current-password')+'" placeholder="请输入至少 6 位独立密码"></label>'+
     (isReg?'<label>再次输入密码<input type="password" id="cPass2" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="请再次输入密码"></label>':'')+
-    '<details class="pwBox"><summary>高级：云端服务地址</summary><label>服务地址<input id="cUrl" value="'+esc(cfg.cloudUrl)+'" placeholder="'+esc(DEFAULT_CLOUD)+'"></label></details>'+
+    '<details class="pwBox"><summary>高级：云端 / 自建国内服务器地址</summary><label>服务地址（支持 https:// 或自建 http://IP:端口）<input id="cUrl" value="'+esc(cfg.cloudUrl)+'" placeholder="'+esc(DEFAULT_CLOUD)+'"></label></details>'+
     '<p id="cErr" class="errText">'+(lastError?esc(lastError):'')+'</p>'+
     '<button type="submit" id="cSubmit" class="primary full">'+(isReg?'注册并立即同步':'登录并立即同步')+'</button>'+
     '<button type="button" id="cToggle" class="full">'+(isReg?'已有账号，返回登录':'没有账号？直接用邮箱注册')+'</button>'+
@@ -460,6 +461,7 @@
     try{
      const res=await postJson(url+'/api/bench',{'Content-Type':'application/json'},{op:cloudAuthMode,email:addr,proof:await proof(addr,pw)});
      cfg.mode='cloud';cfg.cloudUrl=url;cfg.email=res.email||addr;cfg.token=res.token;lastError='';saveCfg();
+     window.BenchAI?.checkServerAi?.();
      await syncNow({silent:false});
      if($('modal').open)renderSyncModal();
     }catch(err){
@@ -541,6 +543,7 @@
   }
   await refreshHostInfo();
   updateChrome();
+  if(cfg.mode==='cloud'&&cfg.token)window.BenchAI?.checkServerAi?.();
   if(isActive())syncNow({silent:true});
  }
 
@@ -563,5 +566,10 @@
  });
  window.addEventListener('online',()=>{if(isActive())syncNow({silent:true})});
 
- window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,openModal,getConfig:()=>({...cfg})};
+ function getServerInfo(){
+  if(cfg.mode==='cloud'&&cfg.token)return {url:normalizeUrl(cfg.cloudUrl),token:cfg.token};
+  return null;
+ }
+
+ window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,openModal,postJson,getServerInfo,getConfig:()=>({...cfg})};
 })();

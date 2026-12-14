@@ -49,11 +49,33 @@ $('del').onclick=async()=>{if(!confirm('删除本条记录和它的标签照片�
  clearTimeout(timer);dirty=false;let id=r.id;await tx('readwrite',s=>s.delete(id));all=all.filter(a=>a.id!==id);if(window.BenchSync)window.BenchSync.onLocalDelete(id);await loadRecord(all[0]?.id)};
 for(const k of fields)$(k).oninput=()=>{r[k]=$(k).value;mark(!['draft','title','date','notes'].includes(k));if(k==='lang')writing()};
 $('sample').onclick=async()=>{if(dirty||r.updated)await loadRecord();if(dirty)return;r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';render();mark();$('parse').click()};
-$('parse').onclick=()=>{
+$('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');
  if((r.steps||r.device||r.samples||r.notes)&&!confirm('将根据当前口述重新整理过程、样本、仪器和备注，覆盖这几项现有编辑。继续吗？'))return;
+ if(window.BenchAI&&window.BenchAI.isReady()){
+  const btn=$('parse');btn.disabled=true;btn.textContent='AI 整理中…';
+  try{
+   const res=await window.BenchAI.organize(r.raw,r.type);
+   r.type=res.type;r.samples=res.samples;r.device=res.device;r.steps=res.steps;r.notes=res.notes;
+   if(res.title)r.title=res.title;
+   if(!r.title)r.title=kinds[r.type][1]+' · '+(r.samples||r.date);
+   let added=0;
+   for(const g of (res.reagents||[])){
+    const dup=r.items.some(x=>(g.cat&&x.cat&&x.cat.toLowerCase()===g.cat.toLowerCase())||(g.name&&x.name&&x.name.toLowerCase()===g.name.toLowerCase()));
+    if(!dup&&r.items.length<60){r.items.push(Object.assign(item(),g,{use:false}));added++;}
+   }
+   render();mark();
+   toast('AI 已整理步骤并分离备注'+(added?'，自动提取 '+added+' 张候选试剂卡（请核对后勾选）':''));
+   $('steps').scrollIntoView({block:'center'});
+   return;
+  }catch(e){
+   toast('AI 整理失败（'+(e.message||'网络异常')+'），已切换本机基础整理');
+  }finally{
+   btn.disabled=false;btn.textContent='整理记录 →';
+  }
+ }
  Object.assign(r,parseNotes(r.raw,r.type));if(!r.title)r.title=kinds[r.type][1]+' · '+(r.samples||r.date);
- render();mark();toast('已按本机规则分段，请核对类型、否定与更正内容');$('steps').scrollIntoView({block:'center'})
+ render();mark();toast('已按本机规则分段，请核对类型、否定与更正内容（配置顶部 AI 可获完整智能整理）');$('steps').scrollIntoView({block:'center'})
 };
 function speakText(id,t){if(r.id!==id)return;if(t){r.raw+=(r.raw?'\n':'')+t;$('raw').value=r.raw;mark()}else toast('未识别到语音，可用系统键盘听写')}
 window.voiceResult=speakText;
@@ -118,11 +140,24 @@ async function ocr(x){
  ocrBusy=true;let w;const src=x.photo;
  function status(t){let card=$('items').children[r.items.indexOf(x)];if(card)card.querySelector('.status').textContent=t}
  try{
- status('正在加载本机识别组件…');const base=new URL('vendor/',location.href).href;
- w=await Tesseract.createWorker(['eng','chi_sim'],1,{langPath:base.slice(0,-1),corePath:base+'core.wasm.js',workerPath:base+'worker.min.js',workerBlobURL:!!A,cacheMethod:'none',logger:m=>{if(m.status==='recognizing text')status('正在读标签 '+Math.round(m.progress*100)+'%')}});
- await w.setParameters({tessedit_pageseg_mode:'6'});
- const result=await w.recognize(src);if(!r.items.includes(x)||src!==x.photo)return;
- x.ocr=result.data.text.trim();fill(x);status(x.ocr?'已提取候选，请与照片核对。':'未读出文字，请补拍或手填。')
+  if(window.BenchAI&&window.BenchAI.isVisionReady()){
+   status('AI 正在识别试剂标签…');
+   try{
+    const v=await window.BenchAI.vision(src);
+    if(!r.items.includes(x)||src!==x.photo)return;
+    x.ocr=v.ocr||[v.brand,v.name,v.cat,v.lot,v.spec].filter(Boolean).join('\n');
+    for(const k of ['brand','name','cat','lot','spec'])if(v[k]&&!x[k])x[k]=v[k];
+    x.use=false;mark();items();status(x.ocr?'AI 已提取标签字段，请与照片核对。':'未读出文字，请补拍或手填。');
+    return;
+   }catch(err){
+    status('AI 识图失败，改用本机识别…');
+   }
+  }
+  status('正在加载本机识别组件…');const base=new URL('vendor/',location.href).href;
+  w=await Tesseract.createWorker(['eng','chi_sim'],1,{langPath:base.slice(0,-1),corePath:base+'core.wasm.js',workerPath:base+'worker.min.js',workerBlobURL:!!A,cacheMethod:'none',logger:m=>{if(m.status==='recognizing text')status('正在读标签 '+Math.round(m.progress*100)+'%')}});
+  await w.setParameters({tessedit_pageseg_mode:'6'});
+  const result=await w.recognize(src);if(!r.items.includes(x)||src!==x.photo)return;
+  x.ocr=result.data.text.trim();fill(x);status(x.ocr?'已提取候选，请与照片核对。':'未读出文字，请补拍或手填。')
  }catch(e){status('本机识别失败，可手动输入或重新识别。');console.error(e)}
  finally{ocrBusy=false;if(w)w.terminate()}
 }
@@ -136,30 +171,59 @@ function writing(){
  $('refs').innerHTML=papers.map((p,n)=>'<div class="ref"><label class="check"><input name="ref" value="'+n+'" type="radio" '+(r.ref===n?'checked':'')+'>'+p.title+'</label>Nature · '+p.year+' · '+p[r.type]+'<p class="sub">'+scope[n][r.type]+'</p><a rel="noreferrer" target="_blank" href="https://doi.org/'+p.doi+'">'+p.doi+' ↗</a>　<a rel="noreferrer" target="_blank" href="https://pmc.ncbi.nlm.nih.gov/articles/'+p.pmc+'/">全文 ↗</a>'+(p.correction?'　<a target="_blank" rel="noreferrer" href="https://doi.org/'+p.correction+'">图 1n 更正</a>':'')+'</div>').join('');
  $('refs').onchange=e=>{r.ref=Number(e.target.value);mark();writing()};
  const missing=[!r.samples&&'样本',!r.steps.trim()&&'过程',!r.device&&'仪器',r.items.some(x=>!x.use)&&'未核对的试剂'].filter(Boolean);
- $('review').textContent=(missing.length?'未纳入或缺失：'+missing.join('、')+'。':'')+'本机模板不补写参数。英文模式保留原始中文字段，需自行翻译校对。'+(r.previous&&!r.draft?' 原稿已过期，重新生成后可查看旧稿。':'');
+ const aiOn=window.BenchAI&&window.BenchAI.isReady();
+ $('review').textContent=(missing.length?'未纳入或缺失：'+missing.join('、')+'。':'')+(aiOn?'已启用 AI 科学撰写，严禁编造未记录参数。':'当前为本机离线模板（未启用 AI 时英文模式需手动翻译），点顶部「AI」配置国内大模型可生成投稿级 Methods。')+(r.previous&&!r.draft?' 原稿已过期，重新生成后可查看旧稿。':'');
  $('ok').checked=r.ok;$('draft').value=r.draft;$('out').hidden=!r.draft;$('citation').innerText=source(r);
+ if(Array.isArray(r.aiMissing)&&r.aiMissing.length&&r.draft){
+  const box=document.createElement('div');box.className='missingBox';
+  box.innerHTML='<b>AI 审稿提示 · 投稿前建议补充以下信息：</b><ul>'+r.aiMissing.map(m=>'<li>'+esc(m)+'</li>').join('')+'</ul>';
+  $('citation').prepend(box);
+ }
  if(r.previous){let b=document.createElement('button');b.textContent='查看上次草稿';b.onclick=()=>{dialog('已过期的草稿','<p></p>');$('inside').firstChild.innerText=r.previous};$('citation').append(b)}
 }
 $('ok').onchange=()=>{r.ok=$('ok').checked;mark(!r.ok);writing()};
-$('generate').onclick=()=>{
+$('generate').onclick=async()=>{
  if(!r.steps.trim()||!r.steps.split('\n').some(v=>v.trim()&&sentence(v.trim(),false)))return toast('请在实验记录里补充具体过程，不能只写实验类型');
  if(!r.ok)return toast('请先核对并勾选确认');
+ if(window.BenchAI&&window.BenchAI.isReady()){
+  if(r.draft&&!confirm('AI 重新生成将替换当前修改，继续吗？'))return;
+  if(r.draft)r.previous=r.draft;
+  const btn=$('generate');btn.disabled=true;btn.textContent='AI 正在撰写 Methods…';
+  try{
+   const res=await window.BenchAI.generateMethods(r,papers[r.ref]);
+   r.draft=res.draft;r.aiMissing=res.missing;mark(false);writing();$('draft').scrollIntoView({block:'center'});
+   return;
+  }catch(e){
+   toast('AI 生成失败（'+(e.message||'网络异常')+'），已切换本机模板');
+  }finally{
+   btn.disabled=false;btn.textContent='根据已核对的记录生成';
+  }
+ }
  if(r.draft&&r.draft!==method(r)){if(!confirm('重新生成将替换当前修改，继续吗？'))return;r.previous=r.draft}
- r.draft=method(r);mark(false);writing();$('draft').scrollIntoView({block:'center'})
+ r.aiMissing=[];r.draft=method(r);mark(false);writing();$('draft').scrollIntoView({block:'center'})
 };
 if(A)document.addEventListener('click',e=>{
  const a=e.target.closest('a');if(a&&a.href.startsWith('https://')&&a.origin!==location.origin){e.preventDefault();A.browse(a.href)}
 });
 function external(url){if(A)A.browse(url);else window.open(url,'_blank','noopener,noreferrer')}
 $('more').onclick=()=>external('https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent('("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal]) AND "'+kinds[r.type][0]+'"'));
+$('epmc').onclick=async()=>{
+ dialog('Europe PMC 同类顶刊文献（'+kinds[r.type][0]+'）','<p class="syncStatus">正在联网检索 Nature / Cell / Science 文献…</p>');
+ try{
+  const rows=await window.BenchAI.searchEuropePmc(kinds[r.type][0]);
+  if(!rows.length){$('inside').innerHTML='<p class="sub">未检索到匹配结果。</p>';return}
+  $('inside').innerHTML='<p class="sub">检索结果仅供了解同类论文写作结构，切勿将他文参数当成本次实验事实：</p>'+rows.map(x=>'<div class="litItem"><b>'+esc(x.title)+'</b><br><small>'+esc(x.journal)+' · '+esc(x.year)+'</small>'+(x.doi?' · <a target="_blank" rel="noreferrer" href="https://doi.org/'+esc(x.doi)+'">DOI ↗</a>':'')+(x.pmcid?' · <a target="_blank" rel="noreferrer" href="https://europepmc.org/article/PMC/'+esc(x.pmcid)+'">全文 ↗</a>':'')+'</div>').join('');
+ }catch(e){$('inside').innerHTML='<p class="errText">检索失败：'+esc(e.message||'请检查网络')+'</p>'}
+};
 function download(bytes,name,type){
  if(A){let b='';for(let n=0;n<bytes.length;n+=16000)b+=String.fromCharCode(...bytes.subarray(n,n+16000));A.writeFile(name,btoa(b));return}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 $('word').onclick=()=>{if(r.ok&&r.draft.trim())download(docx(exportLines(r)),r.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')};
 $('copy').onclick=async()=>{if(!r.draft.trim())return;const t=exportLines(r).join('\n\n');try{if(A)A.copy(t);else await navigator.clipboard.writeText(t);toast('已复制正文和出处')}catch{dialog('长按复制','<textarea rows="12"></textarea>');$('inside').firstChild.value=t;$('inside').firstChild.select()}};
-$('tools').onclick=()=>{dialog('数据与帮助','<button id="openSyncFromTools" class="full primary">账号登录与手机-电脑同步</button><p>数据只在此设备的当前浏览器、地址或应用中保存；连接顶部「登录/同步」后可与电脑/手机双向同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。系统听写可能联网。照片识别、分段、模板写作均在本地完成。已内置 4 个货号和 2 篇 Nature 研究，其他货号可点联网查询。外部检索会发送品牌与货号或通用方法名。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">版本：V1.2（支持云端与局域网同步）</p>');
+$('tools').onclick=()=>{dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button><button id="openAiFromTools" style="flex:1">AI 模型设置</button></div><p>数据优先保存于本机；连接「同步」后可与电脑/手机双向同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。若启用国内大模型 AI，可自动分离流程与情绪/日程并生成 SCI 级 Methods；未启用 AI 时仅作本机基础分段。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">版本：V1.4（已直连 Cloudflare 云端与 AI 托管）</p>');
  $('openSyncFromTools').onclick=()=>{if(window.BenchSync&&typeof window.BenchSync.openModal==='function')window.BenchSync.openModal()};
+ $('openAiFromTools').onclick=()=>{if(window.BenchAI&&typeof window.BenchAI.openAiModal==='function')window.BenchAI.openAiModal()};
  $('backup').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-'+Date.now()+'.json','application/json')};
  $('import').onchange=async e=>{try{
  const pack=JSON.parse(await e.target.files[0].text());
