@@ -2,7 +2,7 @@
 (function(){
  const isLoopbackWin=()=>!A&&(location.hostname==='127.0.0.1'||location.hostname==='localhost')&&['18467','18468','18469'].includes(location.port);
  const isSelfHostedOrigin=()=>!A&&!isLoopbackWin()&&!/\.github\.io$/i.test(location.hostname)&&location.protocol.startsWith('http');
- const DEFAULT_CLOUD=isSelfHostedOrigin()?location.origin:'https://benchrecord.fancy-truth-a041.workers.dev';
+ const DEFAULT_CLOUD=isSelfHostedOrigin()?location.origin:'https://bench.1999701.xyz';
  const CFG_KEY='bench.sync.cfg';
  const normalizeUrl=u=>String(u||'').trim().replace(/\/+$/,'');
  let cfg=loadCfg();
@@ -27,6 +27,7 @@
     let url=normalizeUrl(parsed.cloudUrl)||DEFAULT_CLOUD;
     let tok=parsed.token||'';
     if(url==='https://benchrecord.almondhare2048.chatgpt.site'){url=DEFAULT_CLOUD;tok='';}
+    if(url==='https://benchrecord.fancy-truth-a041.workers.dev'){url=DEFAULT_CLOUD;}
     const merged=Object.assign(base,parsed,{cloudUrl:url,token:tok});
     if(url!==parsed.cloudUrl)try{localStorage.setItem(CFG_KEY,JSON.stringify(merged))}catch{}
     return merged;
