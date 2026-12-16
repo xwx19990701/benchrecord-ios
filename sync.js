@@ -530,6 +530,7 @@
      }
      cfg.mode='cloud';cfg.cloudUrl=url;cfg.email=nextEmail;cfg.token=res.token;lastError='';saveCfg();
      await setActiveOwner(nextOwnerKey);
+     window.sendStatsPing?.(false);
      await window.BenchAI?.checkServerAi?.();
      if(typeof writing==='function'&&!$('writing')?.hidden)writing();
      await syncNow({silent:false});

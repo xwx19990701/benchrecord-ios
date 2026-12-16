@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.4.1';
+const APP_VERSION='2.5.0';
 const APP_CHANGELOG=[
+ ['v2.5.0',['新增仅开发者可见的「📊 站点统计（开发者）」看板：实时查看当前在线人数、总访客/注册转化率、DAU/WAU、云端存储占用与全站 AI 调用用量','新增未登录纯访客匿名统计与 Cloudflare Web Analytics 官方统计动态接入（无损防屏蔽，电脑与手机随时查看推广数据）']],
  ['v2.4.1',['月视图改为完整显示当日全部实验圆点（取消最多 3 点限制），用实心圆表示当日有操作/单日实验、空心圆表示仍在周期内但当日无操作节点','优化「退出账号」为即时响应：弱网或断网环境下不再卡死等待超时，后台静默注销令牌']],
  ['v2.4.0',['彻底隔离多账号本地缓存：退出或切换云端账号时自动清理上一账号的本机缓存，杜绝记录串台','左侧「类型」升级为清晰的三级递进树形分类（一级大类 → 二级子类 → 三级实验记录）','修复自动同步刷新后分组自动重新展开的问题，手动折叠的分组始终保持收起']],
  ['v2.3.2',['修复手机端「周视图」仅显示前三天且无法缩小的布局 Bug，现一屏完整呈现周一至周日 7 天跨度','优化手机端周视图实验色块与操作标签排布：自动紧凑截断防撑高，点日期或标签直达日视图查看完整操作']],
@@ -1551,6 +1552,138 @@ function openAboutModal(){
   '<div class="pwBox" style="max-height:46vh;overflow-y:auto">'+changelogHtml+'</div>'
  );
 }
+function statsEndpointBase(){
+ const srv=window.BenchSync?.getServerInfo?.();
+ if(srv?.url)return srv.url.replace(/\/+$/,'');
+ if(!A&&location.protocol.startsWith('http')&&!/\.github\.io$/i.test(location.hostname))return location.origin;
+ return 'https://bench.1999701.xyz';
+}
+function getVisitorId(){
+ const K='bench.stats.vid';
+ try{
+  const old=localStorage.getItem(K)||'';
+  if(/^[a-f0-9]{16,64}$/i.test(old))return old;
+  const freshId=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+  localStorage.setItem(K,freshId);
+  return freshId;
+ }catch{return '';}
+}
+function detectDeviceKind(){
+ const ua=navigator.userAgent||'';
+ if(/iPhone|iPad|iPod/i.test(ua))return 'ios';
+ if(/Android/i.test(ua))return 'android';
+ return 'desktop';
+}
+function detectReferrerHost(){
+ try{
+  if(!document.referrer)return '';
+  const u=new URL(document.referrer);
+  if(!u.hostname||u.hostname===location.hostname)return '';
+  return u.hostname.slice(0,64);
+ }catch{return '';}
+}
+let cfBeaconLoaded=false;
+function injectCfBeacon(token){
+ const tok=String(token||'').trim();
+ if(cfBeaconLoaded||!/^[a-f0-9]{16,64}$/i.test(tok))return;
+ cfBeaconLoaded=true;
+ const s=document.createElement('script');
+ s.defer=true;
+ s.src='https://static.cloudflareinsights.com/beacon.min.js';
+ s.setAttribute('data-cf-beacon',JSON.stringify({token:tok}));
+ document.head.append(s);
+}
+async function sendStatsPing(isNewSession=false){
+ if(A||window.BenchSync?.isLoopbackWin?.())return;
+ const vid=getVisitorId();
+ if(!vid)return;
+ try{
+  const srv=window.BenchSync?.getServerInfo?.();
+  const headers={'Content-Type':'application/json'};
+  if(srv?.token)headers['X-Bench-Session']=srv.token;
+  const isPwa=Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches||navigator.standalone);
+  const resp=await fetch(statsEndpointBase()+'/api/stats',{
+   method:'POST',
+   cache:'no-store',
+   headers,
+   body:JSON.stringify({op:'ping',vid,device:detectDeviceKind(),pwa:isPwa?1:0,referrer:detectReferrerHost(),newSession:Boolean(isNewSession)}),
+   signal:AbortSignal.timeout(8000)
+  });
+  if(resp.ok){
+   const data=await resp.json().catch(()=>({}));
+   if(data?.cfBeaconToken)injectCfBeacon(data.cfBeaconToken);
+  }
+ }catch{}
+}
+window.sendStatsPing=sendStatsPing;
+function fmtBytes(bytes){
+ const n=Number(bytes)||0;
+ if(n<1024)return n+' B';
+ if(n<1048576)return (n/1024).toFixed(1)+' KB';
+ if(n<1073741824)return (n/1048576).toFixed(2)+' MB';
+ return (n/1073741824).toFixed(2)+' GB';
+}
+function fmtRelativeTime(ts){
+ if(!ts)return '—';
+ const diff=Math.max(0,Date.now()-ts);
+ if(diff<60000)return '刚刚';
+ if(diff<3600000)return Math.floor(diff/60000)+' 分钟前';
+ if(diff<86400000)return Math.floor(diff/3600000)+' 小时前';
+ return Math.floor(diff/86400000)+' 天前';
+}
+async function openStatsModal(){
+ const srv=window.BenchSync?.getServerInfo?.();
+ if(!srv?.url||!srv?.token){toast('请先登录开发者账号');return;}
+ dialog('站点运营统计（开发者）','<p class="syncStatus">正在读取实时运营数据…</p>');
+ let d;
+ try{
+  d=await window.BenchSync.postJson(srv.url+'/api/stats',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op:'summary'});
+ }catch(err){
+  $('inside').innerHTML='<p class="errText">'+esc(err.message||'无权访问或读取失败')+'</p>';
+  return;
+ }
+ const limitBytes=Number(d.d1LimitBytes)||(5*1024*1024*1024);
+ const usedPct=Math.min(100,Math.round(((Number(d.storage?.totalBytes)||0)/limitBytes)*1000)/10);
+ const devName={desktop:'电脑浏览器',ios:'iPhone / iPad',android:'安卓手机'};
+ const devChips=(d.devices||[]).map(x=>'<span class="statChip">'+esc(devName[x.device]||x.device)+' <b>'+x.count+'</b>'+(x.pwaCount?'（桌面PWA '+x.pwaCount+'）':'')+'</span>').join('')||'<span class="sub">暂无终端记录</span>';
+ const refChips=(d.referrers||[]).map(x=>'<span class="statChip">'+esc(x.source)+' <b>'+x.count+'</b></span>').join('')||'<span class="sub">全部为直接打开网址 / 桌面快捷方式访问</span>';
+ const userRowsHtml=(d.recentUsers||[]).map(u=>
+  '<tr><td class="statEmail" title="'+esc(u.email)+'">'+esc(u.email)+'</td><td>'+u.records+'</td><td>'+fmtBytes(u.bytes)+'</td><td>'+esc(fmtRelativeTime(u.lastActive))+'</td></tr>'
+ ).join('')||'<tr><td colspan="4" class="sub">暂无注册账号</td></tr>';
+
+ $('inside').innerHTML=
+  '<div class="row" style="margin-bottom:10px"><span class="syncStatus" style="margin:0">统计时间：'+esc(new Date(d.generatedAt||Date.now()).toLocaleString())+'</span><i></i><button type="button" id="statsRefreshBtn" class="softBtn smBtn">刷新</button></div>'+
+  '<div class="statsGrid">'+
+   '<div class="statCard"><div class="statLabel">实时在线（15 分钟）</div><div class="statVal">'+esc(d.online?.totalVisitors??0)+'</div><div class="statSub">其中已登录账号 '+esc(d.online?.authedUsers??0)+' 人</div></div>'+
+   '<div class="statCard"><div class="statLabel">独立访客（含未注册）</div><div class="statVal">'+esc(d.visitors?.total??0)+'</div><div class="statSub">今日 '+esc(d.visitors?.today??0)+' · 未注册纯访客 '+esc(d.visitors?.unlogged??0)+'</div></div>'+
+   '<div class="statCard"><div class="statLabel">累计注册用户</div><div class="statVal">'+esc(d.users?.total??0)+'</div><div class="statSub">今日新增 +'+esc(d.users?.todayNew??0)+' · 转化率 '+esc(d.users?.conversionRate??0)+'%</div></div>'+
+   '<div class="statCard"><div class="statLabel">活跃账号（DAU / 7日）</div><div class="statVal">'+esc(d.users?.dau??0)+' / '+esc(d.users?.wau??0)+'</div><div class="statSub">累计访问 '+esc(d.visitors?.totalVisits??0)+' 人次</div></div>'+
+   '<div class="statCard"><div class="statLabel">云端实验与照片占用</div><div class="statVal">'+esc(d.storage?.totalRecords??0)+' 条</div><div class="statSub">'+esc(fmtBytes(d.storage?.totalBytes))+' / '+esc(fmtBytes(limitBytes))+'（'+usedPct+'%）</div><div class="statBar"><i style="width:'+Math.max(usedPct,1)+'%"></i></div></div>'+
+   '<div class="statCard"><div class="statLabel">全站 AI 调用次数</div><div class="statVal">'+esc(d.ai?.today??0)+' <small style="font-size:12px;font-weight:500">今日</small></div><div class="statSub">近 1 小时 '+esc(d.ai?.hour??0)+' · 累计 '+esc(d.ai?.total??0)+'</div></div>'+
+  '</div>'+
+  '<div class="statBlock"><div class="statBlockTitle">访问终端分布</div><div class="statChipList">'+devChips+'</div></div>'+
+  '<div class="statBlock"><div class="statBlockTitle">外部引流来源</div><div class="statChipList">'+refChips+'</div></div>'+
+  '<div class="statBlock"><div class="statBlockTitle">最近活跃注册用户（前 25 位）</div><div class="statTableWrap"><table class="statTable"><thead><tr><th>邮箱账号</th><th>记录数</th><th>空间占用</th><th>最近活跃</th></tr></thead><tbody>'+userRowsHtml+'</tbody></table></div></div>'+
+  '<details class="pwBox" style="margin-top:12px"><summary>Cloudflare 官方 Web Analytics（独立访客 / PV / 渠道）</summary>'+
+   '<p class="sub" style="margin:6px 0">若已开通 Cloudflare Web Analytics，可将 Site Token 填在下方全站生效（或直接在 Cloudflare 控制台查看边缘实时流量：<a href="https://dash.cloudflare.com" target="_blank" rel="noreferrer">打开 Cloudflare 控制台 ↗</a>）。</p>'+
+   '<form id="cfBeaconForm" class="row" style="margin-top:6px"><input id="cfBeaconInput" value="'+esc(d.cfBeaconToken||'')+'" placeholder="粘贴 32 位 Web Analytics Token（留空可关闭）" style="margin:0;flex:1"><button type="submit" class="primary pillBtn">保存 Token</button></form>'+
+   '<p id="cfBeaconMsg" class="syncStatus"></p>'+
+  '</details>';
+
+ $('statsRefreshBtn').onclick=openStatsModal;
+ $('cfBeaconForm').onsubmit=async e=>{
+  e.preventDefault();
+  const msg=$('cfBeaconMsg'),tok=$('cfBeaconInput').value.trim();
+  msg.className='syncStatus';msg.textContent='正在保存…';
+  try{
+   const res=await window.BenchSync.postJson(srv.url+'/api/stats',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op:'save_cf_beacon',token:tok});
+   if(res.cfBeaconToken)injectCfBeacon(res.cfBeaconToken);
+   msg.className='okText';msg.textContent=res.cfBeaconToken?'已保存并全站生效':'已关闭 Cloudflare Web Analytics 脚本';
+  }catch(err){
+   msg.className='errText';msg.textContent=err.message||'保存失败';
+  }
+ };
+}
 function closeMoreMenu(){
  const m=$('moreMenu');
  if(m){m.hidden=true;m.replaceChildren();}
@@ -1583,6 +1716,9 @@ function openMoreMenu(){
  if(canConfigAi){
   const modelSub=srvAi.enabled&&srvAi.textModel?('当前生效：'+srvAi.textModel+(srvAi.visionModel?' + '+srvAi.visionModel:'')):'配置全站共享 AI 模型与密钥';
   addRow('moreDevAi','⚙',isWinHost?'AI 模型设置':'开发者 AI 设置',modelSub,()=>window.BenchAI?.openAiModal?.());
+ }
+ if(window.BenchAI?.isAdmin?.()){
+  addRow('moreStats','📊','站点统计（开发者）','实时在线、访客转化、存储与 AI 用量',openStatsModal);
  }
  addSep();
  addRow('moreInstall','📲','安装到桌面 / 主屏幕','免安装包，随网址自动更新',async()=>{
@@ -1708,6 +1844,8 @@ if('serviceWorker' in navigator&&location.protocol==='https:'&&!A){
  }).catch(()=>{});
 }
 setTimeout(()=>{checkRemoteVersion();},1800);
+setTimeout(()=>{sendStatsPing(true);},1200);
+setInterval(()=>{if(!document.hidden)sendStatsPing(false);},240000);
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){if(dirty)save();}
  else{
