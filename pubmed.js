@@ -405,13 +405,26 @@
 
   for(const sec of pool){
    const secTitle=sec.querySelector(':scope > title')?.textContent?.replace(/\s+/g,' ').trim()||'Methods';
-   const fullSecText=cleanNodeText(sec);
    const hasChildSecs=!!sec.querySelector(':scope > sec');
-   if(!(hasChildSecs&&fullSecText.length>2500))tryCandidate(secTitle,fullSecText);
+   if(hasChildSecs)continue;
+   const fullSecText=cleanNodeText(sec);
+   tryCandidate(secTitle,fullSecText);
    if(fullSecText.length>2200){
     const paras=fullSecText.split(/\n{2,}/).filter(p=>p.length>=80);
     for(let i=0;i<paras.length;i++){
      tryCandidate(secTitle,paras[i]+(paras[i+1]?'\n\n'+paras[i+1]:''));
+    }
+   }
+  }
+  if(!best){
+   for(const sec of pool){
+    const secTitle=sec.querySelector(':scope > title')?.textContent?.replace(/\s+/g,' ').trim()||'Methods';
+    const fullSecText=cleanNodeText(sec);
+    if(fullSecText.length>2200){
+     const paras=fullSecText.split(/\n{2,}/).filter(p=>p.length>=80);
+     for(let i=0;i<paras.length;i++)tryCandidate(secTitle,paras[i]+(paras[i+1]?'\n\n'+paras[i+1]:''));
+    }else{
+     tryCandidate(secTitle,fullSecText);
     }
    }
   }

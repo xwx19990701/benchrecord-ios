@@ -404,11 +404,11 @@
   const curPreset=cur.preset||'zhipu';
   const presetOpts=Object.entries(PRESETS).map(([k,v])=>'<option value="'+k+'"'+(curPreset===k?' selected':'')+'>'+esc(v.label)+'</option>').join('');
   $('inside').innerHTML=
-   '<div class="syncCard"><p class="syncStatus" style="margin:0"><b>当前全站生效模型：</b>'+(cur.hasKey?(esc(cur.textModel)+(cur.visionModel?' · 识图：'+esc(cur.visionModel):'（未开识图）')):'尚未保存 API Key')+'</p>'+
+   '<div class="syncCard"><p id="devActiveLine" class="syncStatus" style="margin:0"><b>当前全站生效模型：</b>'+(cur.hasKey?(esc(cur.textModel)+(cur.visionModel?' · 识图：'+esc(cur.visionModel):'（未开识图）')):'尚未保存 API Key')+'</p>'+
    '<p class="sub" style="margin:4px 0 0">仅你的开发者账号可见并可更改此设置；其余用户登录后自动共享使用你的模型额度。</p></div>'+
    '<form id="devAiForm" style="margin-top:10px">'+
    '<label>模型服务商<select id="devPreset">'+presetOpts+'</select></label>'+
-   '<label>开发者 API Key'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'<input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
+   '<label>开发者 API Key<span id="devKeyMask">'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'</span><input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
    '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-chat 或 glm-4-flash"></label>'+
    '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
    '<details class="pwBox"><summary>高级：接口地址与每用户每小时上限</summary>'+
@@ -447,7 +447,12 @@
    const msg=$('devMsg'),btn=$('devSaveBtn');
    msg.className='syncStatus';msg.textContent='正在保存全站模型配置…';btn.disabled=true;
    try{
-    await callServer('admin_save',readDev());
+    const saved=await callServer('admin_save',readDev());
+    if($('devActiveLine')){
+     $('devActiveLine').innerHTML='<b>当前全站生效模型：</b>'+(saved?.hasKey?(esc(saved.textModel||'')+(saved.visionModel?' · 识图：'+esc(saved.visionModel):'（未开识图）')):'尚未保存 API Key');
+    }
+    if($('devKey')){$('devKey').value='';$('devKey').placeholder=saved?.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key';}
+    if($('devKeyMask'))$('devKeyMask').textContent=saved?.keyMask?'（当前已存：'+saved.keyMask+'，留空沿用）':'';
     await checkServerAi();
     if(typeof writing==='function')writing();
     msg.className='okText';msg.textContent='已保存并全站生效！';
