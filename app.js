@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.5.1';
+const APP_VERSION='2.5.2';
 const APP_CHANGELOG=[
+ ['v2.5.2',['「过程记录」与「结果与备注」支持每行/每步自动编号（1. 2. 3.），支持回车自动续编、增删行自动重排与旧记录自动整齐展示']],
  ['v2.5.1',['「更多」菜单新增「清空所有实验记录」功能，支持一键备份 JSON 并二次输入确认后同步清空本机与云端记录（其他账号数据完全隔离不受影响）']],
  ['v2.5.0',['新增仅开发者可见的「📊 站点统计（开发者）」看板：实时查看当前在线人数、总访客/注册转化率、DAU/WAU、云端存储占用与全站 AI 调用用量','新增未登录纯访客匿名统计与 Cloudflare Web Analytics 官方统计动态接入（无损防屏蔽，电脑与手机随时查看推广数据）']],
  ['v2.4.1',['月视图改为完整显示当日全部实验圆点（取消最多 3 点限制），用实心圆表示当日有操作/单日实验、空心圆表示仍在周期内但当日无操作节点','优化「退出账号」为即时响应：弱网或断网环境下不再卡死等待超时，后台静默注销令牌']],
@@ -69,6 +70,10 @@ function normalizeRecord(recObj){
  out.refFingerprint=typeof out.refFingerprint==='string'?out.refFingerprint:'';
  out.aiMissing=Array.isArray(recObj?.aiMissing)?recObj.aiMissing.map(v=>String(v||'').trim()).filter(Boolean):[];
  out.schedule=(window.BenchSchedule&&recObj?.schedule)?window.BenchSchedule.normalizeSchedule(recObj.schedule,out.date,out.title||out.expType,out.id):null;
+ if(typeof formatNumberedLines==='function'){
+  if(out.steps&&out.steps.trim())out.steps=formatNumberedLines(out.steps);
+  if(out.notes&&out.notes.trim())out.notes=formatNumberedLines(out.notes);
+ }
  return out;
 }
 const item=()=>({name:'',brand:'',cat:'',lot:'',spec:'',actual:'',photo:'',ocr:'',use:false});
@@ -755,7 +760,7 @@ function updateDetailSummary(){
  const parts=[];
  if((r.expType||'').trim())parts.push(r.expType.trim());
  if((r.samples||'').trim())parts.push(r.samples.trim());
- const stepCnt=String(r.steps||'').split(/\r?\n/).filter(v=>v.trim()).length;
+ const stepCnt=String(r.steps||'').split(/\r?\n/).filter(v=>typeof stripLineNumberPrefix==='function'?stripLineNumberPrefix(v):v.trim()).length;
  if(stepCnt)parts.push(stepCnt+' 步');
  if((r.device||'').trim()&&parts.length<3)parts.push(r.device.trim());
  el.textContent=parts.length?parts.join(' · '):'整理口述后自动展开';
@@ -880,6 +885,77 @@ function render(){
 $('new').onclick=$('add').onclick=()=>loadRecord(undefined,{manual:true});
 $('del').onclick=()=>deleteRecordById(r.id,r);
 for(const k of fields)if($(k))$(k).oninput=()=>{r[k]=$(k).value;mark(!['draft','title','date','notes'].includes(k));if(k==='expType')updateTypeBadge();if(k==='date')updateDatePill();if(['expType','samples','device','steps','notes'].includes(k))updateDetailSummary();if(k==='lang')writing()};
+function bindAutoNumberTextarea(id){
+ const el=$(id);if(!el||typeof formatNumberedLines!=='function')return;
+ let composing=false;
+ const tidy=()=>{
+  const next=formatNumberedLines(el.value);
+  if(next!==el.value||next!==r[id]){
+   el.value=next;r[id]=next;
+   mark(id!=='notes');updateDetailSummary();
+  }
+ };
+ el.addEventListener('compositionstart',()=>{composing=true;});
+ el.addEventListener('compositionend',()=>{composing=false;});
+ el.addEventListener('keydown',e=>{
+  if(e.isComposing||composing)return;
+  const val=el.value,start=el.selectionStart??0,end=el.selectionEnd??0;
+  const lineStart=val.lastIndexOf('\n',start-1)+1;
+  const rawEnd=val.indexOf('\n',end);
+  const lineEnd=rawEnd<0?val.length:rawEnd;
+  const beforeCursor=val.slice(lineStart,start);
+  const afterCursor=val.slice(end,lineEnd);
+  if(e.key==='Enter'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+   e.preventDefault();
+   const prevBodies=lineStart>0?val.slice(0,lineStart-1).split(/\r?\n/).map(stripLineNumberPrefix).filter(Boolean):[];
+   const restBodies=lineEnd<val.length?val.slice(lineEnd+1).split(/\r?\n/).map(stripLineNumberPrefix).filter(Boolean):[];
+   if((!beforeCursor.trim()||/^\s*\d+\.\s*$/.test(beforeCursor))&&!afterCursor.trim()){
+    const out=[...prevBodies,...restBodies].map((b,i)=>(i+1)+'. '+b);
+    const nextVal=out.join('\n');
+    const prevText=prevBodies.map((b,i)=>(i+1)+'. '+b).join('\n');
+    const pos=Math.min(nextVal.length,prevText.length);
+    el.value=nextVal;el.setSelectionRange(pos,pos);
+    r[id]=nextVal;mark(id!=='notes');updateDetailSummary();
+    return;
+   }
+   const head=stripLineNumberPrefix(beforeCursor);
+   const tail=stripLineNumberPrefix(afterCursor);
+   const k=prevBodies.length;
+   const prefixNext=(k+2)+'. ';
+   const out=[
+    ...prevBodies.map((b,i)=>(i+1)+'. '+b),
+    (k+1)+'. '+head,
+    prefixNext+tail,
+    ...restBodies.map((b,i)=>(k+3+i)+'. '+b)
+   ];
+   const nextVal=out.join('\n');
+   const pos=out.slice(0,k+1).join('\n').length+(k+1>0?1:0)+prefixNext.length;
+   el.value=nextVal;el.setSelectionRange(pos,pos);
+   r[id]=nextVal;mark(id!=='notes');updateDetailSummary();
+   return;
+  }
+  if(e.key==='Backspace'&&start===end&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+   if(/^\d+\.\s$/.test(beforeCursor)&&afterCursor===''){
+    e.preventDefault();
+    const prevBodies=lineStart>0?val.slice(0,lineStart-1).split(/\r?\n/).map(stripLineNumberPrefix).filter(Boolean):[];
+    const restBodies=lineEnd<val.length?val.slice(lineEnd+1).split(/\r?\n/).map(stripLineNumberPrefix).filter(Boolean):[];
+    const out=[...prevBodies,...restBodies].map((b,i)=>(i+1)+'. '+b);
+    const nextVal=out.join('\n');
+    const prevText=prevBodies.map((b,i)=>(i+1)+'. '+b).join('\n');
+    const pos=Math.min(nextVal.length,prevText.length);
+    el.value=nextVal;el.setSelectionRange(pos,pos);
+    r[id]=nextVal;mark(id!=='notes');updateDetailSummary();
+   }
+  }
+ });
+ el.addEventListener('paste',e=>{
+  const text=e.clipboardData?.getData('text')||'';
+  if(text.includes('\n'))setTimeout(()=>{if(!composing)tidy();},0);
+ });
+ el.addEventListener('blur',()=>{if(!composing)tidy();});
+}
+bindAutoNumberTextarea('steps');
+bindAutoNumberTextarea('notes');
 $('sample').onclick=async()=>{if(dirty||r.updated){if(!await loadRecord())return;}if(dirty)return;r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';render();mark();$('parse').click()};
 $('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');

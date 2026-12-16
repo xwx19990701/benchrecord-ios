@@ -1187,6 +1187,11 @@ input, textarea {
   border: 1px solid var(--line);
 }
 
+#steps, #notes {
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Layout-only helper: intentionally NO background/border so .primary.full keeps accent color */
 .full {
   display: block;

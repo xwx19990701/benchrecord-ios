@@ -82,6 +82,18 @@ function labelData(raw){
  if(!cat&&brand==='Cell Signaling Technology')cat=pick(/\b(2118|4970|3873)\b/);
  return {brand,cat,lot:pick(/(?:\blot\b|\bbatch\b|批号)\.?\s*(?:no\.?|number)?\s*[:#：]?\s*([a-z\d][a-z\d._-]*)/i),spec:(s.match(/\d+(?:\.\d+)?\s*(?:[μµumnp]?g|[μµumnp]?l|[μµumnp]?M|%)\b(?:\s*\/\s*[μµum]?l)?/gi)||[]).join(' · '),name:pick(/(?:品名|名称|product name)\s*[:：]\s*([^\r\n]+)/i)};
 }
+function stripLineNumberPrefix(line){
+ return String(line||'').trim().replace(/^(?:\d+(?:\.(?!\d)|[)）、])\s*|[(（]\d+[)）]\s*|(?:step\s*\d+|第\s*\d+\s*步)\s*[:：.、]?\s*|[-•·]\s+)/i,'').trim();
+}
+function formatNumberedLines(input){
+ const rawLines=Array.isArray(input)?input.flatMap(x=>String(x||'').split(/\r?\n/)):String(input||'').split(/\r?\n/);
+ const clean=[];
+ for(const ln of rawLines){
+  const body=stripLineNumberPrefix(ln);
+  if(body)clean.push(body);
+ }
+ return clean.map((body,idx)=>(idx+1)+'. '+body).join('\n');
+}
 function parseNotes(raw){
  const s=raw.normalize('NFKC').trim(),get=re=>((s.match(re)||[])[1]||'').trim();
  const inferred=inferExperimentType(s);
@@ -94,12 +106,13 @@ function parseNotes(raw){
   if(diaryRe.test(line))notes.push(line);
   else if(![samples,device].some(v=>v&&line.endsWith(v)&&/^(样本|样品|分组|仪器|设备|显微镜|软件)/.test(line)))steps.push(line);
  }
- return {expType:inferred.expType,type:inferred.legacyType,samples,device,steps:steps.join('\n'),notes:notes.join('\n')};
+ return {expType:inferred.expType,type:inferred.legacyType,samples,device,steps:formatNumberedLines(steps),notes:formatNumberedLines(notes)};
 }
 const included=r=>r.items.filter(x=>x.use);
 const details=x=>[x.name,x.brand,x.cat&&'Cat. '+x.cat,x.lot&&'Lot '+x.lot,x.actual].filter(Boolean).join(', ');
 function sentence(s,en){
- let t=s.replace(/[。.;；]+$/,'');
+ let t=stripLineNumberPrefix(s).replace(/[。.;；]+$/,'');
+ if(!t)return '';
  if(/^(?:我们|我)?(?:今天|今日|这次|本次)?(?:我们|我)?(?:做了?|进行(?:了)?|完成了?)?(?:一次|一个)?\s*(?:WB|IF|CF|RT-?qPCR|qPCR|ELISA|FACS|Co-?IP|IHC|ChIP|PCR|western blot(?:ting)?|免疫荧光(?:染色)?|共聚焦(?:显微)?(?:成像)?|蛋白免疫印迹)\s*(?:实验)?$/i.test(t))return '';
  const phrases=[
  [/^(?:首先|先)?核对(?:了)?样本编号$/,'核对了样本编号','Sample identifiers were verified'],

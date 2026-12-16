@@ -209,7 +209,7 @@
    'JSON 格式：{"title":"简短实验标题","expType":"必须输出「一级大类-简洁二级项」格式的简短实验分类，如：动物实验-小鼠、分子实验-WB","samples":"样本或分组，无则空串","device":"仪器或软件，无则空串","steps":["步骤1","步骤2"],"notes":"情绪感受、时间安排、待办事项或非客观步骤内容","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/稀释比","spec":"标签规格，未提及留空"}],"schedule":null}\n'+
    '严格规则：\n'+
    '1. steps 只保留已完成的客观实验技术步骤，按操作先后提炼为清晰书面短句，每条一步。\n'+
-   '2. 任何主观情绪（如“心里有点忐忑”“手有点抖”“希望条带干净”）、口语填充词（“记录一下”“就这些”）、时钟时间节点（“下午2点”“明天9点”）以及尚未执行的明日计划必须放入 notes，绝不能放进 steps。\n'+
+   '2. 任何主观情绪（如“心里有点忐忑”“手有点抖”“希望条带干净”）、口语填充词（“记录一下”“就这些”）、时钟时间节点（“下午2点”“明天9点”）、观察到的实验结果现象以及尚未执行的明日计划必须放入 notes，绝不能放进 steps；不同条目的结果/时间/注意事项之间用换行符（\\n）分条隔开（每条一行）。\n'+
    '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、Marker 等，未提及的品牌或货号留空字符串，严禁编造。\n'+
    '4. expType 必须采用「一级大类-简洁二级项」格式（严禁长句或具体病种/药物修饰），优先归入：动物实验（-小鼠/-大鼠/-行为学/-活体成像/-其他动物）、细胞实验（-培养传代/-转染与病毒/-增殖与毒性/-凋亡与周期/-迁移与侵袭/-流式细胞术/-共培养与代谢）、分子实验（-WB/-qPCR/-PCR与克隆/-ELISA/-Co-IP与Pull-down/-ChIP与报告基因/-核酸与蛋白提取）、组织实验（-HE与常规染色/-IHC/-IF与共聚焦/-电镜/-石蜡与冰冻切片）、组学实验（-转录组测序/-单细胞测序/-蛋白与代谢组/-表观与基因组）、微生物实验-培养与药敏、免疫实验-功能与抗体检测、临床样本（-血常规与生化/-样本库处理）、数据分析-生信与统计；若确属纲目之外的新实验，请参照同一粒度自行归纳「一级大类-简洁二级项」（横杠后≤8字）；无法判断则留空串。\n'+
    '5. 若口述中包含持续多天的周期实验计划（如“从今天开始/今天是day1，为期21天，每3天给药，第7/14/21天称重”等），请根据“记录日期”输出 schedule 对象：{"startDate":"YYYY-MM-DD","days":21,"label":"简短计划名称","rules":[{"kind":"every","interval":3,"startDay":1,"endDay":21,"task":"给药"},{"kind":"days","days":[7,14,21],"task":"称重"}]}；若只是单次实验，schedule 设为 null。';
@@ -242,7 +242,10 @@
    data=stripJson(reply);
   }
   const stepsArr=Array.isArray(data.steps)?data.steps.map(x=>extractLeafText(x)).filter(Boolean):[];
-  const stepsStr=stepsArr.length?stepsArr.join('\n'):extractLeafText(data.steps);
+  const stepsRaw=stepsArr.length?stepsArr:extractLeafText(data.steps);
+  const stepsStr=typeof formatNumberedLines==='function'?formatNumberedLines(stepsRaw):(Array.isArray(stepsRaw)?stepsRaw.join('\n'):stepsRaw);
+  const notesRaw=Array.isArray(data.notes)?data.notes.map(x=>extractLeafText(x)).filter(Boolean).join('\n'):extractLeafText(data.notes);
+  const notesStr=typeof formatNumberedLines==='function'?formatNumberedLines(notesRaw):notesRaw;
   const expRaw=cleanField(data.expType),titleRaw=cleanField(data.title);
   const inferred=inferExperimentType([expRaw,titleRaw,stepsStr,raw].filter(Boolean).join('\n'));
   const expType=expRaw||inferred.expType||(['IF','CF'].includes(data.type)?kinds[data.type][1]+' ('+kinds[data.type][0]+')':'');
@@ -265,7 +268,7 @@
    samples:cleanField(data.samples),
    device:cleanField(data.device),
    steps:stepsStr,
-   notes:extractLeafText(data.notes),
+   notes:notesStr,
    reagents,
    schedule:schedObj
   };

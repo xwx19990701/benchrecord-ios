@@ -95,10 +95,10 @@
         <label>仪器或软件<input id="device" placeholder="型号或版本"></label>
        </div>
        <datalist id="expTypeList"></datalist>
-       <label>过程记录<span class="fieldTip">每行一步</span><textarea id="steps" rows="5" placeholder="整理口述后在此校对，也可直接输入"></textarea></label>
+       <label>过程记录<span class="fieldTip">每行一步 · 自动编号</span><textarea id="steps" rows="5" placeholder="整理口述后自动按步编号，也可直接输入（回车自动续编）"></textarea></label>
        <details id="notesBox" class="subDisclosure">
-        <summary>结果与备注 <span class="fieldTip">不写入 Methods</span></summary>
-        <textarea id="notes" rows="2" placeholder="实验现象、时间节点或下次注意事项"></textarea>
+        <summary>结果与备注 <span class="fieldTip">自动编号 · 不写入 Methods</span></summary>
+        <textarea id="notes" rows="3" placeholder="实验现象、时间节点或下次注意事项（每行一条，自动编号）"></textarea>
        </details>
        <details id="schedBox" class="subDisclosure">
         <summary>周期计划 <span id="schedSummary" class="fieldTip">未设置多日周期</span></summary>
