@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.3.1';
+const APP_VERSION='2.3.2';
 const APP_CHANGELOG=[
+ ['v2.3.2',['修复手机端「周视图」仅显示前三天且无法缩小的布局 Bug，现一屏完整呈现周一至周日 7 天跨度','优化手机端周视图实验色块与操作标签排布：自动紧凑截断防撑高，点日期或标签直达日视图查看完整操作']],
  ['v2.3.1',['修复周期计划编辑框输入天数/名称时焦点丢失的 Bug','修复多端同步时 AI 审稿待补清单丢失、登录过期后 AI 状态未重置及未登录状态 PubMed 代理未生效问题','修复日历视图拖入/粘贴图片未切回编辑页、切换模型服务商误沿用旧密钥、空记录切换与备份取消导入等细节问题','全面清理旧版 Windows/安卓独立安装包与旧顶栏按钮文案，全站文案统一为 Web / PWA 架构']],
  ['v2.3.0',['右上角顶栏精简为「保存 / 登录 / 更多」三个按钮，界面更清爽克制','「更多」重构为一行一条菜单，新增独立「用户指南」帮助新手 1 分钟上手','把账号同步、开发者 AI、桌面安装、数据备份与版本记录全部收纳进清晰菜单行']],
  ['v2.2.1',['隐藏实验画布左下角内部 BR- 编号，页面更干净','优化开发者权限检查：网络恢复或同步完成后自动重检并显示「开发者 AI」入口']],
@@ -1126,7 +1127,8 @@ function renderCalendar(){
    const iso=S.addDays(weekStart,i);
    const btn=document.createElement('button');btn.type='button';
    btn.className='calWeekDayBtn'+(iso===today?' today':'');
-   btn.innerHTML='<small>'+S.weekdayZh(iso)+'</small><span>'+iso.slice(5)+'</span>';
+   const wd=S.weekdayZh(iso);
+   btn.innerHTML='<small><span class="wkPre">'+esc(wd.slice(0,1))+'</span>'+esc(wd.slice(1))+'</small><span class="wkDate"><span class="wkMo">'+esc(iso.slice(5,8))+'</span>'+esc(iso.slice(8))+'</span>';
    btn.onclick=()=>{calDate=iso;calView='day';try{localStorage.setItem('bench.ui.calView','day');}catch{}renderCalendar();};
    wHead.append(btn);
   }
@@ -1143,26 +1145,29 @@ function renderCalendar(){
     const row=document.createElement('div');row.className='calLane';
     for(const it of lane){
      const bar=document.createElement('div');
-     bar.className='calBar';
+     const spanCols=it.endCol-it.startCol+1;
+     bar.className='calBar'+(it.isMultiDay?' multiDay':' singleDay')+(spanCols===1?' col1':'');
      bar.setAttribute('role','button');bar.tabIndex=0;
-     bar.style.gridColumn=it.startCol+' / span '+(it.endCol-it.startCol+1);
+     bar.style.gridColumn=it.startCol+' / span '+spanCols;
      bar.style.borderLeftColor=it.color;
      bar.style.background=hexRgba(it.color,it.isMultiDay?0.09:0.05);
-     const spanLabel=it.isMultiDay?('Day '+it.dayStartNum+(it.dayEndNum!==it.dayStartNum?('-'+it.dayEndNum):'')+'/'+it.totalDays):'单日';
+     const spanLabel=it.isMultiDay?('D'+it.dayStartNum+(it.dayEndNum!==it.dayStartNum?('-'+it.dayEndNum):'')+'/'+it.totalDays):'单日';
      const top=document.createElement('div');top.className='calBarTop';
      const tSpan=document.createElement('span');tSpan.className='calBarTitle';tSpan.textContent=(it.clippedLeft?'← ':'')+it.label+(it.clippedRight?' →':'');
      const sSpan=document.createElement('span');sSpan.className='calBarSpan';sSpan.textContent=spanLabel;
      top.append(tSpan,sSpan);bar.append(top);
      if(it.dayMarks.length){
       const marks=document.createElement('div');marks.className='calBarMarks';
-      for(const mk of it.dayMarks.slice(0,5)){
+      const maxChips=window.innerWidth<=780?3:5;
+      for(const mk of it.dayMarks.slice(0,maxChips)){
        const chip=document.createElement('button');chip.type='button';chip.className='calMarkChip';
        chip.textContent='D'+mk.dayNum+' '+mk.tasks.join('/');
+       chip.title='Day '+mk.dayNum+'：'+mk.tasks.join('、');
        chip.onclick=e=>{e.stopPropagation();calDate=S.addDays(weekStart,mk.col-1);calView='day';try{localStorage.setItem('bench.ui.calView','day');}catch{}renderCalendar();};
        marks.append(chip);
       }
-      if(it.dayMarks.length>5){
-       const more=document.createElement('span');more.className='calMarkChip';more.textContent='+'+(it.dayMarks.length-5);marks.append(more);
+      if(it.dayMarks.length>maxChips){
+       const more=document.createElement('span');more.className='calMarkChip';more.textContent='+'+(it.dayMarks.length-maxChips);marks.append(more);
       }
       bar.append(marks);
      }
@@ -1176,7 +1181,8 @@ function renderCalendar(){
   wBody.append(guides,lanesWrap);
   inner.append(wHead,wBody);
   scroll.append(inner);
-  body.replaceChildren(scroll);
+  const tip=document.createElement('div');tip.className='calWeekTip';tip.textContent='点上方日期或节点标签可进入日视图查看当日完整操作 · 点色块打开实验记录';
+  body.replaceChildren(scroll,tip);
   return;
  }
 

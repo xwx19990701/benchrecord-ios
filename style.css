@@ -1638,7 +1638,7 @@ dialog::backdrop {
   font-weight: 500;
 }
 
-.calWeekDayBtn span {
+.calWeekDayBtn > .wkDate {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
@@ -1646,7 +1646,7 @@ dialog::backdrop {
   border-radius: 999px;
 }
 
-.calWeekDayBtn.today span {
+.calWeekDayBtn.today > .wkDate {
   background: var(--ink);
   color: #ffffff;
 }
@@ -1746,6 +1746,17 @@ dialog::backdrop {
   background: rgba(255, 255, 255, 0.88);
   border: 1px solid rgba(24, 24, 23, 0.1);
   color: var(--ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calWeekTip {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  text-align: center;
 }
 
 .calEmpty {
@@ -2120,6 +2131,27 @@ dialog::backdrop {
   .propGrid, .grid, .card .grid, .schedGrid { grid-template-columns: 1fr; gap: 4px; }
   .calMonthCell { height: 54px; font-size: 13px; gap: 2px; }
   .calMonthCell.today > span:first-child { width: 25px; height: 25px; font-size: 12.5px; }
+  .calToolbar { gap: 8px; padding-bottom: 12px; margin-bottom: 12px; }
+  .calHeading { font-size: 16px; }
+  .calViewMode { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .calViewMode button { padding: 7px 4px; font-size: 13px; }
+  .calWeekScroll { overflow-x: hidden; }
+  .calWeekInner { min-width: 0; width: 100%; border-radius: 12px; }
+  .calWeekDayBtn { padding: 7px 1px; gap: 3px; }
+  .calWeekDayBtn small { font-size: 11px; }
+  .calWeekDayBtn .wkPre, .calWeekDayBtn .wkMo { display: none; }
+  .calWeekDayBtn > .wkDate { font-size: 12.5px; padding: 0; min-width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+  .calWeekBody { padding: 8px 0 12px; min-height: 150px; }
+  .calLanes { gap: 6px; }
+  .calLane { gap: 0 2px; padding: 0 2px; }
+  .calBar { padding: 4px 5px; border-left-width: 3px; border-radius: 7px; gap: 3px; overflow: hidden; }
+  .calBarTop { gap: 3px; }
+  .calBarTitle { font-size: 11px; line-height: 1.3; }
+  .calBarSpan { font-size: 10px; }
+  .calBar.singleDay .calBarSpan, .calBar.col1 .calBarSpan, .calBar.col1 .calBarMarks { display: none; }
+  .calBar.col1 .calBarTitle { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; overflow-wrap: anywhere; font-size: 10.5px; line-height: 1.25; }
+  .calBarMarks { gap: 3px; }
+  .calMarkChip { font-size: 10px; padding: 1px 5px; max-width: 116px; }
   .refSearchBar { flex-wrap: wrap; }
   .refSearchBar input { width: 100%; flex: 1 1 100%; }
   .actionRow { flex-wrap: wrap; }
