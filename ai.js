@@ -550,5 +550,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,isAdmin,hasCheckedOk,organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

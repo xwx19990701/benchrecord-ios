@@ -168,10 +168,10 @@
  function updateChrome(){
   const btn=$('syncBtn');
   if(btn){
-   if(syncBusy)btn.textContent='同步中…';
-   else if(cfg.mode==='cloud'&&cfg.token)btn.textContent=lastError?'待重试':'云端';
-   else if(cfg.mode==='lan'&&lanBaseUrl())btn.textContent=lastError?'待重试':'局域网';
-   else btn.textContent='同步';
+   const on=(cfg.mode==='cloud'&&cfg.token)||(cfg.mode==='lan'&&lanBaseUrl());
+   if(syncBusy){btn.textContent='同步中…';btn.classList.remove('acctOn');}
+   else if(on){btn.textContent=lastError?'待重试':'账号';btn.classList.toggle('acctOn',!lastError);}
+   else{btn.textContent='登录';btn.classList.remove('acctOn');}
   }
   if($('state')&&r&&!dirty)$('state').textContent=stateText(r);
  }
@@ -414,7 +414,7 @@
   const isHttpsWeb=!A&&location.protocol==='https:';
   if(isHttpsWeb)modalTab='cloud';
   const html=(isHttpsWeb?'':'<div class="tabs"><button id="tabCloud" type="button" class="'+(modalTab==='cloud'?'tabOn':'')+'">云端同步</button><button id="tabLan" type="button" class="'+(modalTab==='lan'?'tabOn':'')+'">局域网同步</button></div>')+'<div id="syncBody"></div>';
-  dialog(isHttpsWeb?'账号登录与云端同步':'手机 · 电脑多端同步',html);
+  dialog(isHttpsWeb?'账号与同步':'账号 · 多端同步',html);
   if($('tabCloud'))$('tabCloud').onclick=()=>{modalTab='cloud';renderSyncModal()};
   if($('tabLan'))$('tabLan').onclick=()=>{modalTab='lan';renderSyncModal()};
   const body=$('syncBody');

@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.2.1';
+const APP_VERSION='2.3.0';
 const APP_CHANGELOG=[
+ ['v2.3.0',['右上角顶栏精简为「保存 / 登录 / 更多」三个按钮，界面更清爽克制','「更多」重构为一行一条菜单，新增独立「用户指南」帮助新手 1 分钟上手','把账号同步、开发者 AI、桌面安装、数据备份与版本记录全部收纳进清晰菜单行']],
  ['v2.2.1',['隐藏实验画布左下角内部 BR- 编号，页面更干净','优化开发者权限检查：网络恢复或同步完成后自动重检并显示「开发者 AI」入口']],
  ['v2.2.0',['全端 PWA 无感同步更新：网页与添加到桌面的应用每次打开自动检测并同步新版','新增版本更新公告：每次版本升级后首次打开仅弹出一次更新摘要，确认后不再打扰','近期重磅升级同步：8 大类医学实验简洁逻辑纲目、记录日期 ↔ 周期日程联动、移动端等分控件与月视图微缩色点']],
  ['v2.1.1',['修复 PWA 网页缓存策略为联网优先，打开即自动同步最新界面，离线时仍保留缓存兜底']],
@@ -1358,35 +1359,143 @@ function download(bytes,name,type){
 }
 $('word').onclick=()=>{if(r.ok&&r.draft.trim())download(docx(exportLines(r)),r.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')};
 $('copy').onclick=async()=>{if(!r.draft.trim())return;const t=exportLines(r).join('\n\n');try{if(A)A.copy(t);else await navigator.clipboard.writeText(t);toast('已复制正文和出处')}catch{dialog('长按复制','<textarea rows="12"></textarea>');$('inside').firstChild.value=t;$('inside').firstChild.select()}};
-$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();const canConfigAi=!!(isWinHost||window.BenchAI?.isAdmin?.());const changelogHtml=APP_CHANGELOG.map(([v,items])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button>'+(canConfigAi?'<button id="openAiFromTools" style="flex:1">'+(isWinHost?'AI 模型设置':'开发者模型设置')+'</button>':'')+'</div>'+(deferredInstallPrompt?'<button id="installPwaBtn" class="softBtn full" style="margin-bottom:10px">安装为桌面 / 手机 App（免下载安装包）</button>':'')+'<p>登录后自动启用共享 AI 与云端双向同步。手机（iOS Safari / 安卓 Chrome 或 Edge）可将本网页“添加到桌面/主屏幕”，打开即自动使用最新版本，无需重新安装软件。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>备份是未加密文件，请妥善保管。清缓存或换设备前建议先同步或导出备份。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">当前版本：v'+APP_VERSION+'（统一网页版 / PWA · 开发者托管 AI 与云端同步）</p><details class="pwBox"><summary>更新日志（v'+APP_VERSION+'）</summary><div class="sub" style="margin-top:6px">'+changelogHtml+'</div></details><button id="openRelFromTools" class="softBtn full" style="margin-top:8px">查看本次更新公告</button>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
- $('openSyncFromTools').onclick=()=>{if(window.BenchSync&&typeof window.BenchSync.openModal==='function')window.BenchSync.openModal()};
- if($('openAiFromTools'))$('openAiFromTools').onclick=()=>{if(window.BenchAI&&typeof window.BenchAI.openAiModal==='function')window.BenchAI.openAiModal()};
- if($('openRelFromTools'))$('openRelFromTools').onclick=()=>{$('modal').close();showReleaseNotesModal();};
- if($('installPwaBtn'))$('installPwaBtn').onclick=async()=>{try{await deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;}catch{}deferredInstallPrompt=null;$('installPwaBtn')?.remove();};
- if($('quitHostBtn'))$('quitHostBtn').onclick=async()=>{if(!confirm('确定要退出电脑端本机后台服务并结束右下角托盘运行吗？'))return;try{await window.BenchSync.postJson('/api/quit',{'Content-Type':'application/json'},{});}catch{}toast('电脑端后台服务已退出');$('modal').close();window.close();};
+function openUserGuideModal(){
+ dialog('用户指南 · 1 分钟快速上手',
+  '<p class="sub" style="margin:0 0 12px">BenchRecord 帮你把口头实验记录与试剂照片整理成规范步骤，并自动匹配高分期刊 Methods 生成初稿。</p>'+
+  '<div class="guideSteps">'+
+   '<div class="guideCard"><span class="guideNum">1</span><div><b>邮箱登录与多端同步</b><p>点击右上角「登录」，输入任意邮箱和至少 6 位密码即可直接注册使用（无需验证码）。登录后自动启用云端 AI 与手机/电脑双向同步。</p></div></div>'+
+   '<div class="guideCard"><span class="guideNum">2</span><div><b>口述实验 + 拍照识试剂</b><p>在「实验记录」输入或语音口述实验过程，点「整理记录 →」自动归纳实验大类、操作步骤、周期日程并提取试剂；PC 可直接拖入或粘贴多张试剂瓶照片，手机可直接拍照识别。</p></div></div>'+
+   '<div class="guideCard"><span class="guideNum">3</span><div><b>实验日期与周期日程联动</b><p>点击标题下方的日期胶囊，可改期并自动顺延周期 Day 1、预览当日安排或一键开启多日周期计划；切到「周期日程」可用月 / 周 / 日三视图管理重叠实验。</p></div></div>'+
+   '<div class="guideCard"><span class="guideNum">4</span><div><b>检索顶刊文献并导出 Word</b><p>核对试剂并切到「Methods 与来源」，系统自动提炼英文检索词匹配 PubMed 高水平文献 Methods 结构，一键生成中/英文方法学初稿并导出 Word (.docx)。</p></div></div>'+
+  '</div>'+
+  '<div class="guideTips"><b>常用快捷技巧：</b><ul>'+
+   '<li>左侧（手机端点左上角「我的实验」）每条记录右侧均有 <code>⋯</code> 按钮，可重命名、置顶、复制或上下拖拽排序。</li>'+
+   '<li>点击「更多 → 安装到桌面 / 主屏幕」可将网页固定为桌面或手机 App，无需发安装包且每次升级自动同步。</li>'+
+  '</ul></div>'
+ );
+}
+function openInstallGuideModal(){
+ dialog('安装为桌面 / 手机 App',
+  '<div class="guideSteps">'+
+   '<div class="guideCard"><span class="guideNum">PC</span><div><b>Windows / Mac（Chrome 或 Edge）</b><p>在浏览器地址栏最右侧点击「安装应用」图标（或浏览器菜单 → 应用 → 将此站点作为应用安装），即可作为独立窗口固定在桌面与任务栏。</p></div></div>'+
+   '<div class="guideCard"><span class="guideNum">iOS</span><div><b>iPhone / iPad（Safari 浏览器）</b><p>用 Safari 打开本网址 → 点击底部「分享」按钮 → 下滑选择「添加到主屏幕」，打开后即全屏运行。</p></div></div>'+
+   '<div class="guideCard"><span class="guideNum">安卓</span><div><b>Android（Chrome 或 Edge 浏览器）</b><p>打开右上角浏览器菜单 → 点击「添加到主屏幕」或「安装应用」，之后会随网页发布自动静默更新。</p></div></div>'+
+  '</div>'
+ );
+}
+function openBackupModal(){
+ dialog('数据备份与导入',
+  '<p class="sub" style="margin:0 0 12px">日常建议开启账号云端同步；清缓存、换设备前也可以在此导出完整本地备份（含试剂标签照片）。</p>'+
+  '<button id="backup" class="primary full">导出本机 JSON 备份（含照片）</button>'+
+  '<label style="margin-top:12px">导入 JSON 备份（仅补充新记录，不覆盖同编号已有记录）<input id="import" type="file" accept=".json,application/json"></label>'+
+  '<p class="sub">提示：导出的 JSON 备份文件未加密，请妥善保存在本地网盘或电脑中。</p>'
+ );
  $('backup').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-'+Date.now()+'.json','application/json')};
  $('import').onchange=async e=>{try{
- const pack=JSON.parse(await e.target.files[0].text());
- if(pack.version!==1||!Array.isArray(pack.records))throw Error();
- const valid=(v,pattern)=>Object.keys(pattern).every(k=>typeof v[k]===typeof pattern[k]);
- const validStrFields=['title','date','raw','steps','notes','samples','device','draft','lang'];
- for(let i=0;i<pack.records.length;i++){
-  const a=pack.records[i];
-  if(!a||typeof a!=='object'||!validStrFields.every(k=>typeof a[k]==='string')||typeof a.ok!=='boolean'||!/^BR-[A-F0-9]{12}$/.test(a.id)||(a.type!==undefined&&typeof a.type!=='string')||(a.expType!==undefined&&typeof a.expType!=='string')||!Array.isArray(a.items)||!a.items.every(x=>valid(x,item())&&(!x.photo||/^data:image\/jpeg;base64,/.test(x.photo)))||(a.previous&&typeof a.previous!=='string'))throw Error();
-  pack.records[i]=normalizeRecord(a);
+  const pack=JSON.parse(await e.target.files[0].text());
+  if(pack.version!==1||!Array.isArray(pack.records))throw Error();
+  const valid=(v,pattern)=>Object.keys(pattern).every(k=>typeof v[k]===typeof pattern[k]);
+  const validStrFields=['title','date','raw','steps','notes','samples','device','draft','lang'];
+  for(let i=0;i<pack.records.length;i++){
+   const a=pack.records[i];
+   if(!a||typeof a!=='object'||!validStrFields.every(k=>typeof a[k]==='string')||typeof a.ok!=='boolean'||!/^BR-[A-F0-9]{12}$/.test(a.id)||(a.type!==undefined&&typeof a.type!=='string')||(a.expType!==undefined&&typeof a.expType!=='string')||!Array.isArray(a.items)||!a.items.every(x=>valid(x,item())&&(!x.photo||/^data:image\/jpeg;base64,/.test(x.photo)))||(a.previous&&typeof a.previous!=='string'))throw Error();
+   pack.records[i]=normalizeRecord(a);
+  }
+  if(dirty&&!await save())return;const records=pack.records.filter(a=>!all.some(b=>a.id===b.id));await tx('readwrite',s=>{for(const a of records)s.add(a)});
+  all=sortRecords(records.concat(all));if(window.BenchSync)window.BenchSync.onLocalImport(records.map(x=>x.id));await loadRecord(all[0]?.id);toast('新增 '+records.length+' 条记录，未覆盖原记录')
+ }catch{alert('导入失败，请检查备份文件、重复编号及本机空间。')}};
+}
+function openAboutModal(){
+ const changelogHtml=APP_CHANGELOG.map(([v,list])=>'<div style="margin:8px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+list.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');
+ dialog('更新日志与关于',
+  '<p class="syncStatus" style="margin:0 0 10px"><b>BenchRecord · 实验记录本 v'+esc(APP_VERSION)+'</b><br>统一 Web / PWA 架构 · 所有桌面与手机端打开网址即自动同步新版</p>'+
+  '<p style="margin:0 0 10px"><a href="vendor/NOTICE.txt" target="_blank" rel="noreferrer">查看第三方开源组件说明 ↗</a></p>'+
+  '<div class="pwBox" style="max-height:46vh;overflow-y:auto">'+changelogHtml+'</div>'
+ );
+}
+function closeMoreMenu(){
+ const m=$('moreMenu');
+ if(m){m.hidden=true;m.replaceChildren();}
+ $('tools')?.classList.remove('open');
+}
+function openMoreMenu(){
+ const m=$('moreMenu'),anchor=$('tools');
+ if(!m||!anchor)return;
+ closeDatePopover();
+ closeTileMenu();
+ m.replaceChildren();
+ const isWinHost=!!window.BenchSync?.isLoopbackWin?.();
+ const canConfigAi=!!(isWinHost||window.BenchAI?.isAdmin?.());
+ const srvAi=window.BenchAI?.getServerAi?.()||{};
+ const addRow=(id,icon,title,sub,fn,opts={})=>{
+  const b=document.createElement('button');
+  b.type='button';
+  b.id=id;
+  b.className='moreRow'+(opts.danger?' danger':'');
+  b.setAttribute('role','menuitem');
+  b.innerHTML=
+   '<span class="moreIcon" aria-hidden="true">'+icon+'</span>'+
+   '<span class="moreBody"><span class="moreTitle">'+esc(title)+'</span>'+(sub?'<span class="moreSub">'+esc(sub)+'</span>':'')+'</span>'+
+   '<span class="moreArrow" aria-hidden="true">›</span>';
+  b.onclick=()=>{closeMoreMenu();fn();};
+  m.append(b);
+ };
+ const addSep=()=>{const d=document.createElement('div');d.className='moreSep';m.append(d);};
+ addRow('moreGuide','📖','用户指南','4 步快速上手与功能介绍',openUserGuideModal);
+ if(canConfigAi){
+  const modelSub=srvAi.enabled&&srvAi.textModel?('当前生效：'+srvAi.textModel+(srvAi.visionModel?' + '+srvAi.visionModel:'')):'配置全站共享 AI 模型与密钥';
+  addRow('moreDevAi','⚙',isWinHost?'AI 模型设置':'开发者 AI 设置',modelSub,()=>window.BenchAI?.openAiModal?.());
  }
- if(dirty&&!await save())return;const records=pack.records.filter(a=>!all.some(b=>a.id===b.id));await tx('readwrite',s=>{for(const a of records)s.add(a)});
- all=sortRecords(records.concat(all));if(window.BenchSync)window.BenchSync.onLocalImport(records.map(x=>x.id));await loadRecord(all[0]?.id);toast('新增 '+records.length+' 条记录，未覆盖原记录')
- }catch{alert('导入失败，请检查备份文件、重复编号及本机空间。')}}
+ addSep();
+ addRow('moreInstall','📲','安装到桌面 / 主屏幕','免安装包，随网址自动更新',async()=>{
+  if(deferredInstallPrompt){
+   try{await deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;return;}catch{}
+   deferredInstallPrompt=null;
+  }
+  openInstallGuideModal();
+ });
+ addRow('moreBackup','💾','数据备份与导入','导出或恢复本地 JSON 备份（含照片）',openBackupModal);
+ addSep();
+ addRow('moreRelease','✨','版本更新公告','查看 v'+APP_VERSION+' 新增功能与改进',showReleaseNotesModal);
+ addRow('moreAbout','ℹ','更新日志与关于','v'+APP_VERSION+' · 开源协议与历史版本',openAboutModal);
+ if(isWinHost){
+  addSep();
+  addRow('moreQuit','⏻','退出电脑端后台服务','结束右下角托盘运行',async()=>{
+   if(!confirm('确定要退出电脑端本机后台服务并结束右下角托盘运行吗？'))return;
+   try{await window.BenchSync.postJson('/api/quit',{'Content-Type':'application/json'},{});}catch{}
+   toast('电脑端后台服务已退出');$('modal').close();window.close();
+  },{danger:true});
+ }
+ m.hidden=false;
+ anchor.classList.add('open');
+ const rect=anchor.getBoundingClientRect();
+ const mw=m.offsetWidth||264,mh=m.offsetHeight||300;
+ const left=Math.max(8,Math.min(window.innerWidth-mw-8,rect.right-mw));
+ const top=Math.max(8,Math.min(window.innerHeight-mh-8,rect.bottom+6));
+ m.style.left=left+'px';
+ m.style.top=top+'px';
+}
+$('tools').onclick=()=>{
+ if($('moreMenu')&&!$('moreMenu').hidden)closeMoreMenu();
+ else openMoreMenu();
 };
+document.addEventListener('pointerdown',e=>{
+ const m=$('moreMenu');if(!m||m.hidden)return;
+ if(e.target.closest('#moreMenu')||e.target.closest('#tools'))return;
+ closeMoreMenu();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMoreMenu();});
+document.querySelector('.canvasWrap')?.addEventListener('scroll',closeMoreMenu,{passive:true});
+window.addEventListener('resize',closeMoreMenu);
 function refreshLanButton(data){
+ const btn=$('lan');if(!btn)return;
  const links=Array.isArray(data)?data:(Array.isArray(data?.urls)?data.urls:[]);
  const pin=Array.isArray(data)?'':(data?.pin||'');
- $('lan').hidden=!links.length;
- if(!links.length){$('lan').onclick=null;return;}
- $('lan').onclick=()=>{
+ btn.hidden=!links.length;
+ if(!links.length){btn.onclick=null;return;}
+ btn.onclick=()=>{
   const pinHtml=pin?'<p>局域网配对码：<br><span class="pinBox">'+esc(pin)+'</span></p>':'';
-  dialog('同一 Wi-Fi 手机访问与同步','<p>仅在可信内网使用。保持电脑联网且右下角托盘后台运行，安卓或手机浏览器打开下列地址并输入配对码即可双向同步（扫码可自动带入配对码）。iOS 若使用 GitHub Pages 桌面版，请点顶部「同步 → 云端同步」。</p>'+pinHtml+links.map(url=>{let full=pin?(url+'#pin='+pin):url;let qr=qrcode(0,'M');qr.addData(full);qr.make();return qr.createImgTag(6,18)+'<center>'+esc(url)+'</center>'}).join(''))
+  dialog('同一 Wi-Fi 手机访问与同步','<p>仅在可信内网使用。保持电脑联网且右下角托盘后台运行，安卓或手机浏览器打开下列地址并输入配对码即可双向同步（扫码可自动带入配对码）。iOS 若使用 GitHub Pages 桌面版，请点顶部「登录 → 云端同步」。</p>'+pinHtml+links.map(url=>{let full=pin?(url+'#pin='+pin):url;let qr=qrcode(0,'M');qr.addData(full);qr.make();return qr.createImgTag(6,18)+'<center>'+esc(url)+'</center>'}).join(''))
  };
 }
 window.refreshLanButton=refreshLanButton;
