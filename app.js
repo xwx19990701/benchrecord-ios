@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.1.0';
+const APP_VERSION='2.1.1';
 const APP_CHANGELOG=[
+ ['v2.1.1',['修复 PWA 网页缓存策略为联网优先，打开即自动同步最新界面，离线时仍保留缓存兜底']],
  ['v2.1.0',['新增 8 大类医学实验二级分类逻辑纲目，实验分类简洁统一','空白记录隐藏冗余类型按钮，支持点开分类面板快捷微调','记录日期升级为周期日程联动胶囊，一步预览或跳转当日全部安排','移动端与侧栏「全部 / 时间 / 类型」占满整行等分，月视图增加微缩色点提示']],
  ['v2.0.0',['全面升级为统一网页版 / PWA 架构（PC、iOS、Android 打开同一网址即用即更新）','接入开发者专属后台模型管理（支持 DeepSeek deepseek-chat + deepseek-flash 识图及智谱切换）','彻底重构 PubMed 检索为 100% AI 动态规划，取消固定实验类型词表限制']],
  ['v1.7.0',['新增实验周期日程计划：口述自动提取开始日期、总天数与周期给药/检测节点','支持日历月视图（纯日期）、周视图（多实验彩色跨度条）与日视图（每日具体操作清单）']],
@@ -1389,7 +1390,21 @@ window.refreshLanButton=refreshLanButton;
 if(!A&&location.hostname==='127.0.0.1'){
  fetch('lan.json').then(v=>v.json()).then(refreshLanButton).catch(()=>{})
 }
-if('serviceWorker' in navigator&&location.protocol==='https:'&&!A)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!A){
+ const hadCtrl=!!navigator.serviceWorker.controller;
+ let swReloading=false,lastSwCheck=Date.now();
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(!hadCtrl||swReloading)return;
+  if(!dirty){swReloading=true;location.reload();}
+  else toast('已自动下载新版本，保存后刷新页面即可生效');
+ });
+ navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+  reg.update().catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden&&Date.now()-lastSwCheck>60000){lastSwCheck=Date.now();reg.update().catch(()=>{});}
+  });
+ }).catch(()=>{});
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)save()});
 window.addEventListener('pagehide',()=>{if(dirty)save()});
 const openDB=indexedDB.open('BenchRecord',2);
