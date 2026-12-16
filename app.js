@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.1.1';
+const APP_VERSION='2.2.0';
 const APP_CHANGELOG=[
+ ['v2.2.0',['全端 PWA 无感同步更新：网页与添加到桌面的应用每次打开自动检测并同步新版','新增版本更新公告：每次版本升级后首次打开仅弹出一次更新摘要，确认后不再打扰','近期重磅升级同步：8 大类医学实验简洁逻辑纲目、记录日期 ↔ 周期日程联动、移动端等分控件与月视图微缩色点']],
  ['v2.1.1',['修复 PWA 网页缓存策略为联网优先，打开即自动同步最新界面，离线时仍保留缓存兜底']],
  ['v2.1.0',['新增 8 大类医学实验二级分类逻辑纲目，实验分类简洁统一','空白记录隐藏冗余类型按钮，支持点开分类面板快捷微调','记录日期升级为周期日程联动胶囊，一步预览或跳转当日全部安排','移动端与侧栏「全部 / 时间 / 类型」占满整行等分，月视图增加微缩色点提示']],
  ['v2.0.0',['全面升级为统一网页版 / PWA 架构（PC、iOS、Android 打开同一网址即用即更新）','接入开发者专属后台模型管理（支持 DeepSeek deepseek-chat + deepseek-flash 识图及智谱切换）','彻底重构 PubMed 检索为 100% AI 动态规划，取消固定实验类型词表限制']],
@@ -1356,9 +1357,10 @@ function download(bytes,name,type){
 }
 $('word').onclick=()=>{if(r.ok&&r.draft.trim())download(docx(exportLines(r)),r.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')};
 $('copy').onclick=async()=>{if(!r.draft.trim())return;const t=exportLines(r).join('\n\n');try{if(A)A.copy(t);else await navigator.clipboard.writeText(t);toast('已复制正文和出处')}catch{dialog('长按复制','<textarea rows="12"></textarea>');$('inside').firstChild.value=t;$('inside').firstChild.select()}};
-$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();const canConfigAi=!!(isWinHost||window.BenchAI?.isAdmin?.());const changelogHtml=APP_CHANGELOG.map(([v,items])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button>'+(canConfigAi?'<button id="openAiFromTools" style="flex:1">'+(isWinHost?'AI 模型设置':'开发者模型设置')+'</button>':'')+'</div>'+(deferredInstallPrompt?'<button id="installPwaBtn" class="softBtn full" style="margin-bottom:10px">安装为桌面 / 手机 App（免下载安装包）</button>':'')+'<p>登录后自动启用共享 AI 与云端双向同步。手机（iOS Safari / 安卓 Chrome 或 Edge）可将本网页“添加到桌面/主屏幕”，打开即自动使用最新版本，无需重新安装软件。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>备份是未加密文件，请妥善保管。清缓存或换设备前建议先同步或导出备份。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">当前版本：v'+APP_VERSION+'（统一网页版 / PWA · 开发者托管 AI 与云端同步）</p><details class="pwBox"><summary>更新日志（v'+APP_VERSION+'）</summary><div class="sub" style="margin-top:6px">'+changelogHtml+'</div></details>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
+$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();const canConfigAi=!!(isWinHost||window.BenchAI?.isAdmin?.());const changelogHtml=APP_CHANGELOG.map(([v,items])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button>'+(canConfigAi?'<button id="openAiFromTools" style="flex:1">'+(isWinHost?'AI 模型设置':'开发者模型设置')+'</button>':'')+'</div>'+(deferredInstallPrompt?'<button id="installPwaBtn" class="softBtn full" style="margin-bottom:10px">安装为桌面 / 手机 App（免下载安装包）</button>':'')+'<p>登录后自动启用共享 AI 与云端双向同步。手机（iOS Safari / 安卓 Chrome 或 Edge）可将本网页“添加到桌面/主屏幕”，打开即自动使用最新版本，无需重新安装软件。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>备份是未加密文件，请妥善保管。清缓存或换设备前建议先同步或导出备份。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">当前版本：v'+APP_VERSION+'（统一网页版 / PWA · 开发者托管 AI 与云端同步）</p><details class="pwBox"><summary>更新日志（v'+APP_VERSION+'）</summary><div class="sub" style="margin-top:6px">'+changelogHtml+'</div></details><button id="openRelFromTools" class="softBtn full" style="margin-top:8px">查看本次更新公告</button>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
  $('openSyncFromTools').onclick=()=>{if(window.BenchSync&&typeof window.BenchSync.openModal==='function')window.BenchSync.openModal()};
  if($('openAiFromTools'))$('openAiFromTools').onclick=()=>{if(window.BenchAI&&typeof window.BenchAI.openAiModal==='function')window.BenchAI.openAiModal()};
+ if($('openRelFromTools'))$('openRelFromTools').onclick=()=>{$('modal').close();showReleaseNotesModal();};
  if($('installPwaBtn'))$('installPwaBtn').onclick=async()=>{try{await deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;}catch{}deferredInstallPrompt=null;$('installPwaBtn')?.remove();};
  if($('quitHostBtn'))$('quitHostBtn').onclick=async()=>{if(!confirm('确定要退出电脑端本机后台服务并结束右下角托盘运行吗？'))return;try{await window.BenchSync.postJson('/api/quit',{'Content-Type':'application/json'},{});}catch{}toast('电脑端后台服务已退出');$('modal').close();window.close();};
  $('backup').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-'+Date.now()+'.json','application/json')};
@@ -1390,22 +1392,85 @@ window.refreshLanButton=refreshLanButton;
 if(!A&&location.hostname==='127.0.0.1'){
  fetch('lan.json').then(v=>v.json()).then(refreshLanButton).catch(()=>{})
 }
+const SEEN_VER_KEY='bench.ui.seenVersion';
+function acknowledgeReleaseVersion(){
+ try{localStorage.setItem(SEEN_VER_KEY,APP_VERSION);}catch{}
+}
+function showReleaseNotesModal(){
+ const rm=$('releaseModal');
+ if(!rm)return;
+ const entry=APP_CHANGELOG.find(([v])=>v==='v'+APP_VERSION)||APP_CHANGELOG[0];
+ const verTag=entry?.[0]||('v'+APP_VERSION);
+ const items=Array.isArray(entry?.[1])?entry[1]:[];
+ rm.innerHTML=
+  '<div class="relBadge">✨ 更新公告 · '+esc(verTag)+'</div>'+
+  '<h2 id="relTitle" class="relTitle">BenchRecord 已升级至 '+esc(verTag)+'</h2>'+
+  '<p class="relSub">已自动同步至最新版本，网页与桌面 / 手机主屏幕应用即时生效。</p>'+
+  '<ul class="relList">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+
+  '<div class="relActions">'+
+   '<button type="button" id="relConfirmBtn" class="primary pillBtn relConfirmBtn">我知道了</button>'+
+   '<button type="button" id="relHistoryBtn" class="ghostBtn smBtn relHistBtn">查看历史更新记录</button>'+
+  '</div>';
+ const done=()=>{acknowledgeReleaseVersion();if(rm.open)rm.close();};
+ $('relConfirmBtn').onclick=done;
+ $('relHistoryBtn').onclick=()=>{
+  done();
+  const changelogHtml=APP_CHANGELOG.map(([v,list])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+list.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');
+  dialog('版本更新记录',changelogHtml);
+ };
+ rm.oncancel=done;
+ if(!rm.open)rm.showModal();
+}
+function checkAndShowReleaseNotes(){
+ let seen='';
+ try{seen=localStorage.getItem(SEEN_VER_KEY)||'';}catch{}
+ if(seen===APP_VERSION)return;
+ const hasPriorUse=all.length>0||Boolean((()=>{try{return localStorage.getItem('bench.sync.cfg')||localStorage.getItem('bench.ai.cfg');}catch{return '';}})());
+ if(!seen&&!hasPriorUse){acknowledgeReleaseVersion();return;}
+ showReleaseNotesModal();
+}
+let activeSwReg=null,lastVerCheckAt=0;
+async function checkRemoteVersion(){
+ if(A)return;
+ if(location.protocol!=='https:'&&(location.protocol!=='http:'||window.BenchSync?.isLoopbackWin?.()))return;
+ lastVerCheckAt=Date.now();
+ try{
+  const resp=await fetch('version.json?t='+Date.now(),{cache:'no-store'});
+  if(!resp.ok)return;
+  const info=await resp.json();
+  const nextVer=String(info?.version||'').trim();
+  if(!nextVer||nextVer===APP_VERSION)return;
+  try{if(sessionStorage.getItem('bench.ui.reloadedFor')===nextVer)return;}catch{}
+  if(activeSwReg?.update)await activeSwReg.update().catch(()=>{});
+  if(dirty){
+   toast('发现新版本 v'+nextVer+'，保存当前记录后刷新即可更新');
+   return;
+  }
+  try{sessionStorage.setItem('bench.ui.reloadedFor',nextVer);}catch{}
+  setTimeout(()=>location.reload(),350);
+ }catch{}
+}
 if('serviceWorker' in navigator&&location.protocol==='https:'&&!A){
  const hadCtrl=!!navigator.serviceWorker.controller;
- let swReloading=false,lastSwCheck=Date.now();
+ let swReloading=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
   if(!hadCtrl||swReloading)return;
   if(!dirty){swReloading=true;location.reload();}
   else toast('已自动下载新版本，保存后刷新页面即可生效');
  });
  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+  activeSwReg=reg;
   reg.update().catch(()=>{});
-  document.addEventListener('visibilitychange',()=>{
-   if(!document.hidden&&Date.now()-lastSwCheck>60000){lastSwCheck=Date.now();reg.update().catch(()=>{});}
-  });
  }).catch(()=>{});
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)save()});
+setTimeout(()=>{checkRemoteVersion();},1800);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(dirty)save();}
+ else{
+  if(activeSwReg?.update&&Date.now()-lastVerCheckAt>60000)activeSwReg.update().catch(()=>{});
+  if(Date.now()-lastVerCheckAt>60000)checkRemoteVersion();
+ }
+});
 window.addEventListener('pagehide',()=>{if(dirty)save()});
 const openDB=indexedDB.open('BenchRecord',2);
 openDB.onupgradeneeded=()=>{
@@ -1413,5 +1478,5 @@ openDB.onupgradeneeded=()=>{
  if(!d.objectStoreNames.contains('records'))d.createObjectStore('records',{keyPath:'id'});
  if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'key'});
 };
-openDB.onsuccess=async()=>{db=openDB.result;all=sortRecords((await tx('readonly',s=>s.getAll())).map(normalizeRecord));await loadRecord(all[0]?.id);if(window.BenchSync)window.BenchSync.init()};
+openDB.onsuccess=async()=>{db=openDB.result;all=sortRecords((await tx('readonly',s=>s.getAll())).map(normalizeRecord));await loadRecord(all[0]?.id);checkAndShowReleaseNotes();if(window.BenchSync)window.BenchSync.init()};
 openDB.onerror=()=>alert('本机数据库不可用，请检查存储设置');
