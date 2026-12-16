@@ -225,6 +225,7 @@ aside {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   list-style: none;
   user-select: none;
 }
@@ -235,6 +236,56 @@ aside {
 
 .listGroup > summary::-webkit-details-marker {
   display: none;
+}
+
+.groupLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.groupLabel > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupChev {
+  display: inline-block;
+  font-size: 10px;
+  color: var(--ink-3);
+  transition: transform 0.14s ease;
+  flex-shrink: 0;
+}
+
+.listGroup[open] > summary .groupChev {
+  transform: rotate(90deg);
+}
+
+.listMajorGroup > summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 6px 6px;
+}
+
+.listSubGroup {
+  margin: 2px 0 4px 10px;
+  padding-left: 7px;
+  border-left: 1px solid var(--line);
+}
+
+.listSubGroup > summary {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--ink-2);
+  padding: 4px 6px;
+}
+
+.listSubGroup > .tile {
+  margin-left: 2px;
 }
 
 .groupCount {

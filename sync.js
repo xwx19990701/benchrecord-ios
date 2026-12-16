@@ -110,6 +110,23 @@
   st.key='state:'+key;
   await metaTx('readwrite',s=>s.put(st));
  }
+ async function getActiveOwner(){
+  if(!db)return '';
+  const row=await metaTx('readonly',s=>s.get('activeOwner'));
+  return row?.value||'';
+ }
+ async function setActiveOwner(val){
+  if(!db)return;
+  await metaTx('readwrite',s=>s.put({key:'activeOwner',value:val||''}));
+ }
+ async function clearLocalRecordsStore(){
+  pendingSet.clear();pendingDirty.clear();pendingDelete.clear();
+  if(db){
+   await tx('readwrite',s=>s.clear());
+   await metaTx('readwrite',s=>s.clear());
+  }
+  if(typeof window.resetWorkspaceForAccountSwitch==='function')window.resetWorkspaceForAccountSwitch();
+ }
 
  async function remoteCall(op,values={}){
   if(cfg.mode==='cloud'){
@@ -287,6 +304,7 @@
    }
 
    await saveState(key,st);
+   if(cfg.mode==='cloud')await setActiveOwner(key);
    pendingSet.clear();
    for(const id of Object.keys(st.dirtyIds))pendingSet.add(id);
    for(const id of Object.keys(st.deletedIds))pendingSet.add(id);
@@ -437,8 +455,21 @@
      '<p class="sub">在电脑浏览器、iPhone 或安卓手机打开同一网址（或添加到桌面 / 主屏幕后的应用）并登录同一邮箱，即可自动双向同步实验记录与标签照片。</p>';
     $('cloudSyncBtn').onclick=async()=>{await syncNow({silent:false});if($('modal').open)renderSyncModal()};
     $('cloudLogoutBtn').onclick=async()=>{
+     const btn=$('cloudLogoutBtn');
+     if(btn)btn.disabled=true;
+     try{
+      if(dirty&&typeof save==='function')await save();
+      if(isActive()&&pendingSet.size>0)await syncNow({silent:true});
+     }catch{}
      try{await remoteCall('logout')}catch{}
-     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();await window.BenchAI?.checkServerAi?.();if(typeof writing==='function'&&!$('writing')?.hidden)writing();renderSyncModal();
+     await clearLocalRecordsStore();
+     await setActiveOwner('local');
+     cloudAuthMode='login';
+     cfg.mode='none';cfg.token='';cfg.lastSync=0;lastError='';saveCfg();updateChrome();
+     await window.BenchAI?.checkServerAi?.();
+     if(typeof writing==='function'&&!$('writing')?.hidden)writing();
+     renderSyncModal();
+     toast('已退出账号并清理本机缓存');
     };
     $('syncPwForm').onsubmit=async e=>{
      e.preventDefault();
@@ -484,7 +515,14 @@
     btn.disabled=true;btn.textContent='正在连接…';
     try{
      const res=await postJson(url+'/api/bench',{'Content-Type':'application/json'},{op:cloudAuthMode,email:addr,proof:await proof(addr,pw)});
-     cfg.mode='cloud';cfg.cloudUrl=url;cfg.email=res.email||addr;cfg.token=res.token;lastError='';saveCfg();
+     const nextEmail=res.email||addr;
+     const nextOwnerKey='cloud:'+url+':'+nextEmail;
+     const prevOwner=await getActiveOwner();
+     if(prevOwner&&prevOwner.startsWith('cloud:')&&prevOwner!==nextOwnerKey){
+      await clearLocalRecordsStore();
+     }
+     cfg.mode='cloud';cfg.cloudUrl=url;cfg.email=nextEmail;cfg.token=res.token;lastError='';saveCfg();
+     await setActiveOwner(nextOwnerKey);
      await window.BenchAI?.checkServerAi?.();
      if(typeof writing==='function'&&!$('writing')?.hidden)writing();
      await syncNow({silent:false});

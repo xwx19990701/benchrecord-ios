@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.3.2';
+const APP_VERSION='2.4.0';
 const APP_CHANGELOG=[
+ ['v2.4.0',['彻底隔离多账号本地缓存：退出或切换云端账号时自动清理上一账号的本机缓存，杜绝记录串台','左侧「类型」升级为清晰的三级递进树形分类（一级大类 → 二级子类 → 三级实验记录）','修复自动同步刷新后分组自动重新展开的问题，手动折叠的分组始终保持收起']],
  ['v2.3.2',['修复手机端「周视图」仅显示前三天且无法缩小的布局 Bug，现一屏完整呈现周一至周日 7 天跨度','优化手机端周视图实验色块与操作标签排布：自动紧凑截断防撑高，点日期或标签直达日视图查看完整操作']],
  ['v2.3.1',['修复周期计划编辑框输入天数/名称时焦点丢失的 Bug','修复多端同步时 AI 审稿待补清单丢失、登录过期后 AI 状态未重置及未登录状态 PubMed 代理未生效问题','修复日历视图拖入/粘贴图片未切回编辑页、切换模型服务商误沿用旧密钥、空记录切换与备份取消导入等细节问题','全面清理旧版 Windows/安卓独立安装包与旧顶栏按钮文案，全站文案统一为 Web / PWA 架构']],
  ['v2.3.0',['右上角顶栏精简为「保存 / 登录 / 更多」三个按钮，界面更清爽克制','「更多」重构为一行一条菜单，新增独立「用户指南」帮助新手 1 分钟上手','把账号同步、开发者 AI、桌面安装、数据备份与版本记录全部收纳进清晰菜单行']],
@@ -21,6 +22,9 @@ const todayIso=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toI
 let listMode=(()=>{try{const v=localStorage.getItem('bench.ui.listMode');return ['all','time','type'].includes(v)?v:'all';}catch{return 'all';}})();
 let filterTime='all',filterType='all',menuRecordId=null;
 const collapsedGroups=new Set();
+const EXPANDED_TYPES_KEY='bench.ui.expandedTypes';
+const expandedTypeGroups=(()=>{try{const v=JSON.parse(localStorage.getItem(EXPANDED_TYPES_KEY)||'[]');return new Set(Array.isArray(v)?v.filter(x=>typeof x==='string'):[]);}catch{return new Set();}})();
+function saveExpandedTypes(){try{localStorage.setItem(EXPANDED_TYPES_KEY,JSON.stringify(Array.from(expandedTypeGroups)));}catch{}}
 const ORDER_KEY='bench.ui.order',PIN_KEY='bench.ui.pinned';
 let customOrder=(()=>{try{const v=JSON.parse(localStorage.getItem(ORDER_KEY)||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}catch{return [];}})();
 const pinnedSet=(()=>{try{const v=JSON.parse(localStorage.getItem(PIN_KEY)||'[]');return new Set(Array.isArray(v)?v.filter(x=>typeof x==='string'):[]);}catch{return new Set();}})();
@@ -93,6 +97,37 @@ function recordTypeLabel(a){
  if(k&&['WB','IF','CF'].includes(a.type))return k[1];
  return '未分类实验';
 }
+function splitExperimentCategory(a){
+ const sub=recordTypeLabel(a);
+ if(sub==='未分类实验')return {major:'未分类实验',sub:''};
+ if(typeof EXPERIMENT_TAXONOMY!=='undefined'){
+  for(const g of EXPERIMENT_TAXONOMY){
+   if(g.items.includes(sub))return {major:g.group,sub};
+  }
+ }
+ const m=sub.match(/^([^-—·]{1,16})\s*[-—·]\s*(.+)$/);
+ if(m)return {major:m[1].trim(),sub};
+ return {major:'其他实验',sub};
+}
+function majorRankMap(){
+ const map=new Map();
+ if(typeof EXPERIMENT_TAXONOMY!=='undefined'){
+  EXPERIMENT_TAXONOMY.forEach((g,idx)=>map.set(g.group,idx));
+ }
+ return map;
+}
+function sortMajorNames(names){
+ const rank=majorRankMap();
+ return names.slice().sort((a,b)=>{
+  if(a==='未分类实验')return 1;
+  if(b==='未分类实验')return -1;
+  if(a==='其他实验'&&b!=='未分类实验')return 1;
+  if(b==='其他实验'&&a!=='未分类实验')return -1;
+  const ra=rank.has(a)?rank.get(a):999,rb=rank.has(b)?rank.get(b):999;
+  if(ra!==rb)return ra-rb;
+  return a.localeCompare(b,'zh-CN');
+ });
+}
 function recordMonthInfo(a){
  const m=String(a?.date||'').match(/^(\d{4})-(\d{2})/);
  if(m)return {key:m[1]+'-'+m[2],label:m[1]+'年'+m[2]+'月'};
@@ -119,16 +154,33 @@ function refreshFilterOptions(timeSel,typeSel,curTime,curType){
   timeSel.value=opts.some(([v])=>v===curTime)?curTime:'all';
  }
  if(typeSel){
-  const counts=new Map();
-  for(const a of all){const t=recordTypeLabel(a);counts.set(t,(counts.get(t)||0)+1);}
-  const entries=Array.from(counts.entries()).sort((a,b)=>{
-   if(a[0]==='未分类实验')return 1;
-   if(b[0]==='未分类实验')return -1;
-   return b[1]-a[1]||a[0].localeCompare(b[0],'zh-CN');
-  });
-  const opts=[['all','全部类型'],...entries.map(([k,c])=>[k,k+' ('+c+')'])];
-  typeSel.replaceChildren(...opts.map(([val,label])=>{const o=document.createElement('option');o.value=val;o.textContent=label;return o;}));
-  typeSel.value=opts.some(([v])=>v===curType)?curType:'all';
+  const grouped=new Map();
+  for(const a of all){
+   const {major}=splitExperimentCategory(a);
+   const sub=recordTypeLabel(a);
+   if(!grouped.has(major))grouped.set(major,new Map());
+   const subMap=grouped.get(major);
+   subMap.set(sub,(subMap.get(sub)||0)+1);
+  }
+  const nodes=[];
+  const validVals=new Set(['all']);
+  const allOpt=document.createElement('option');allOpt.value='all';allOpt.textContent='全部类型';nodes.push(allOpt);
+  for(const major of sortMajorNames(Array.from(grouped.keys()))){
+   const subEntries=Array.from(grouped.get(major).entries()).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh-CN'));
+   if(major==='未分类实验'){
+    for(const [k,c] of subEntries){
+     const o=document.createElement('option');o.value=k;o.textContent=k+' ('+c+')';nodes.push(o);validVals.add(k);
+    }
+   }else{
+    const og=document.createElement('optgroup');og.label=major;
+    for(const [k,c] of subEntries){
+     const o=document.createElement('option');o.value=k;o.textContent=k+' ('+c+')';og.append(o);validVals.add(k);
+    }
+    nodes.push(og);
+   }
+  }
+  typeSel.replaceChildren(...nodes);
+  typeSel.value=validVals.has(curType)?curType:'all';
  }
 }
 function closeTileMenu(){
@@ -425,30 +477,77 @@ function list(target='list',q=$('search').value,opts={}){
   for(const a of filtered)el.append(makeTile(a,isMain));
   return;
  }
- const groups=new Map();
- for(const a of filtered){
-  const g=mode==='time'?recordMonthInfo(a):{key:recordTypeLabel(a),label:recordTypeLabel(a)};
-  if(!groups.has(g.key))groups.set(g.key,{label:g.label,rows:[]});
-  groups.get(g.key).rows.push(a);
- }
- const sortedGroups=Array.from(groups.entries()).sort((x,y)=>{
-  if(mode==='time')return y[0].localeCompare(x[0]);
-  if(x[0]==='未分类实验')return 1;
-  if(y[0]==='未分类实验')return -1;
-  return y[1].rows.length-x[1].rows.length||x[0].localeCompare(y[0],'zh-CN');
- });
- for(const [key,grp] of sortedGroups){
-  const det=document.createElement('details');det.className='listGroup';
-  const gId=mode+':'+key;
-  const hasActive=grp.rows.some(a=>a.id===r?.id);
-  det.open=hasActive||!collapsedGroups.has(gId);
-  det.ontoggle=()=>{if(det.open)collapsedGroups.delete(gId);else collapsedGroups.add(gId);};
+ const makeGroupSummary=(labelText,countNum)=>{
   const sum=document.createElement('summary');
-  const titleSpan=document.createElement('span');titleSpan.textContent=grp.label;
-  const countSpan=document.createElement('span');countSpan.className='groupCount';countSpan.textContent=String(grp.rows.length);
-  sum.append(titleSpan,countSpan);det.append(sum);
-  for(const a of grp.rows)det.append(makeTile(a,isMain));
-  el.append(det);
+  const labelWrap=document.createElement('span');labelWrap.className='groupLabel';
+  const chev=document.createElement('span');chev.className='groupChev';chev.setAttribute('aria-hidden','true');chev.textContent='▸';
+  const txt=document.createElement('span');txt.textContent=labelText;
+  labelWrap.append(chev,txt);
+  const countSpan=document.createElement('span');countSpan.className='groupCount';countSpan.textContent=String(countNum);
+  sum.append(labelWrap,countSpan);
+  return sum;
+ };
+ const forceOpen=Boolean(query||tf!=='all'||tp!=='all');
+ if(mode==='time'){
+  const groups=new Map();
+  for(const a of filtered){
+   const g=recordMonthInfo(a);
+   if(!groups.has(g.key))groups.set(g.key,{label:g.label,rows:[]});
+   groups.get(g.key).rows.push(a);
+  }
+  const sortedGroups=Array.from(groups.entries()).sort((x,y)=>y[0].localeCompare(x[0]));
+  for(const [key,grp] of sortedGroups){
+   const det=document.createElement('details');det.className='listGroup listMajorGroup';
+   const gId='time:'+key;
+   det.open=forceOpen||!collapsedGroups.has(gId);
+   det.ontoggle=()=>{if(forceOpen)return;if(det.open)collapsedGroups.delete(gId);else collapsedGroups.add(gId);};
+   det.append(makeGroupSummary(grp.label,grp.rows.length));
+   for(const a of grp.rows)det.append(makeTile(a,isMain));
+   el.append(det);
+  }
+  return;
+ }
+ // mode === 'type': 3-level hierarchy (Level 1 Major -> Level 2 Subtype -> Level 3 Records)
+ const majorMap=new Map();
+ for(const a of filtered){
+  const {major,sub}=splitExperimentCategory(a);
+  if(!majorMap.has(major))majorMap.set(major,{count:0,subs:new Map()});
+  const entry=majorMap.get(major);
+  entry.count++;
+  const subKey=sub||'未分类实验';
+  if(!entry.subs.has(subKey))entry.subs.set(subKey,[]);
+  entry.subs.get(subKey).push(a);
+ }
+ for(const major of sortMajorNames(Array.from(majorMap.keys()))){
+  const entry=majorMap.get(major);
+  const det1=document.createElement('details');det1.className='listGroup listMajorGroup';
+  const l1Key='l1:'+major;
+  det1.open=forceOpen||expandedTypeGroups.has(l1Key);
+  det1.ontoggle=()=>{
+   if(forceOpen)return;
+   if(det1.open)expandedTypeGroups.add(l1Key);else expandedTypeGroups.delete(l1Key);
+   saveExpandedTypes();
+  };
+  det1.append(makeGroupSummary(major,entry.count));
+  if(major==='未分类实验'){
+   for(const rows of entry.subs.values())for(const a of rows)det1.append(makeTile(a,isMain));
+  }else{
+   const sortedSubs=Array.from(entry.subs.entries()).sort((x,y)=>y[1].length-x[1].length||x[0].localeCompare(y[0],'zh-CN'));
+   for(const [sub,rows] of sortedSubs){
+    const det2=document.createElement('details');det2.className='listGroup listSubGroup';
+    const l2Key='l2:'+major+'::'+sub;
+    det2.open=forceOpen||expandedTypeGroups.has(l2Key);
+    det2.ontoggle=()=>{
+     if(forceOpen)return;
+     if(det2.open)expandedTypeGroups.add(l2Key);else expandedTypeGroups.delete(l2Key);
+     saveExpandedTypes();
+    };
+    det2.append(makeGroupSummary(sub,rows.length));
+    for(const a of rows)det2.append(makeTile(a,isMain));
+    det1.append(det2);
+   }
+  }
+  el.append(det1);
  }
 }
 $('search').oninput=()=>list();
@@ -493,6 +592,16 @@ async function loadRecord(id,opts={}){
  render();show(false);window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0);
  return true;
 }
+function resetWorkspaceForAccountSwitch(){
+ clearTimeout(timer);dirty=false;ocrQueue.length=0;lastAutoPubmedKey='';
+ if(rec)try{rec.stop();}catch{}
+ closeDatePopover();closeTileMenu();closeMoreMenu();
+ all=[];r=fresh();
+ if($('refStatus')){$('refStatus').textContent='';$('refStatus').className='syncStatus';}
+ if($('refExtra'))$('refExtra').value='';
+ render();show('entry');
+}
+window.resetWorkspaceForAccountSwitch=resetWorkspaceForAccountSwitch;
 if($('expTypeList')&&typeof EXPERIMENT_TAXONOMY!=='undefined'){
  $('expTypeList').replaceChildren(...EXPERIMENT_TAXONOMY.flatMap(g=>g.items.map(it=>{const o=document.createElement('option');o.value=it;return o;})));
 }
