@@ -1150,6 +1150,34 @@ button:disabled {
   border-color: #fecaca;
 }
 
+.dangerBox {
+  background: var(--danger-soft);
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #991b1b;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0 0 12px;
+}
+
+button.dangerSolid {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+  font-weight: 600;
+}
+
+button.dangerSolid:hover:not(:disabled) {
+  background: #a8342a;
+  border-color: #a8342a;
+}
+
+button.dangerSolid:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 input, textarea {
   display: block;
   width: 100%;

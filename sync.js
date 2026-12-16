@@ -407,6 +407,36 @@
   syncNow({silent:true});
  }
 
+ async function clearAllRecords(){
+  return enqueue(async()=>{
+   clearTimeout(debounceTimer);
+   if(cfg.mode==='cloud'&&cfg.token){
+    try{
+     await remoteCall('clearAll');
+    }catch(err){
+     if(err?.status===401){
+      cfg.token='';saveCfg();updateChrome();
+      window.BenchAI?.checkServerAi?.();
+      throw new Error('云端登录已过期，请重新登录');
+     }
+     throw err;
+    }
+   }else if(cfg.mode==='lan'&&lanBaseUrl()){
+    const remote=await remoteCall('list');
+    for(const row of remote.rows||[]){
+     await remoteCall('delete',{id:row.id,version:row.version});
+    }
+   }
+   pendingSet.clear();pendingDirty.clear();pendingDelete.clear();
+   if(db)await tx('readwrite',s=>s.clear());
+   const key=targetKey();
+   if(key)await saveState(key,{key:'state:'+key,versions:{},dirtyIds:{},deletedIds:{}});
+   if(isActive())cfg.lastSync=Date.now();
+   lastError='';saveCfg();updateChrome();
+   return {ok:true};
+  });
+ }
+
  async function refreshHostInfo(){
   if(!isLoopbackWin())return null;
   try{
@@ -666,5 +696,5 @@
   return null;
  }
 
- window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,syncNow,stateText,openModal,postJson,getServerInfo,isLoopbackWin,getConfig:()=>({...cfg})};
+ window.BenchSync={init,onLocalSave,onLocalDelete,onLocalImport,clearAllRecords,syncNow,stateText,openModal,postJson,getServerInfo,isLoopbackWin,getConfig:()=>({...cfg})};
 })();

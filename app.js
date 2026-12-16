@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.5.0';
+const APP_VERSION='2.5.1';
 const APP_CHANGELOG=[
+ ['v2.5.1',['「更多」菜单新增「清空所有实验记录」功能，支持一键备份 JSON 并二次输入确认后同步清空本机与云端记录（其他账号数据完全隔离不受影响）']],
  ['v2.5.0',['新增仅开发者可见的「📊 站点统计（开发者）」看板：实时查看当前在线人数、总访客/注册转化率、DAU/WAU、云端存储占用与全站 AI 调用用量','新增未登录纯访客匿名统计与 Cloudflare Web Analytics 官方统计动态接入（无损防屏蔽，电脑与手机随时查看推广数据）']],
  ['v2.4.1',['月视图改为完整显示当日全部实验圆点（取消最多 3 点限制），用实心圆表示当日有操作/单日实验、空心圆表示仍在周期内但当日无操作节点','优化「退出账号」为即时响应：弱网或断网环境下不再卡死等待超时，后台静默注销令牌']],
  ['v2.4.0',['彻底隔离多账号本地缓存：退出或切换云端账号时自动清理上一账号的本机缓存，杜绝记录串台','左侧「类型」升级为清晰的三级递进树形分类（一级大类 → 二级子类 → 三级实验记录）','修复自动同步刷新后分组自动重新展开的问题，手动折叠的分组始终保持收起']],
@@ -1689,6 +1690,61 @@ function closeMoreMenu(){
  if(m){m.hidden=true;m.replaceChildren();}
  $('tools')?.classList.remove('open');
 }
+function openClearAllModal(){
+ const hasCurrentContent=Boolean(r&&(r.title?.trim()||r.raw?.trim()||r.steps?.trim()||r.notes?.trim()||r.samples?.trim()||r.device?.trim()||r.expType?.trim()||r.items?.length||r.schedule));
+ const syncCfg=window.BenchSync?.getConfig?.()||{};
+ const isCloud=Boolean(syncCfg.mode==='cloud'&&syncCfg.token);
+ const isLan=Boolean(syncCfg.mode==='lan'&&syncCfg.lanUrl);
+ if(all.length===0&&!hasCurrentContent&&!isCloud&&!isLan){
+  toast('当前没有任何实验记录可清空');
+  return;
+ }
+ const scopeDesc=isCloud
+  ?('将同时永久删除本机与云端账号（'+esc(syncCfg.email||'当前账号')+'）中的全部实验记录与试剂照片，并同步清空同一账号下的其他设备；<b>其他用户账号完全独立，不受影响。</b>')
+  :(isLan
+   ?'将永久删除本机与当前配对局域网主机中的全部实验记录与照片。'
+   :'将永久删除当前浏览器中保存的全部本机实验记录与照片。');
+ const countText=all.length>0
+  ?('当前共 <b>'+all.length+'</b> 条已保存记录'+(hasCurrentContent&&dirty?'（含未保存草稿）':''))
+  :(hasCurrentContent?'当前有未保存的编辑内容':'将清理当前账号下本机与云端的所有记录');
+ const btnLabel=all.length>0?('确认永久清空全部 '+all.length+' 条记录'):'确认永久清空全部记录';
+ dialog('清空所有实验记录',
+  '<div class="dangerBox"><b>⚠ 高危不可逆操作</b><br>'+countText+'。'+scopeDesc+'删除后无法撤回或找回。</div>'+
+  (all.length>0?'<button type="button" id="clearBackupBtn" class="full">先导出 JSON 备份（推荐）</button>':'')+
+  '<form id="clearAllForm">'+
+   '<label style="margin-top:12px">请输入 <b>清空</b> 以确认永久删除<input id="clearConfirmInput" autocomplete="off" placeholder="输入“清空”两个字"></label>'+
+   '<p id="clearErr" class="errText"></p>'+
+   '<button type="submit" id="clearConfirmBtn" class="dangerSolid full" disabled>'+btnLabel+'</button>'+
+  '</form>'
+ );
+ if($('clearBackupBtn')){
+  $('clearBackupBtn').onclick=async()=>{
+   if(dirty&&!await save())return;
+   download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-backup-'+Date.now()+'.json','application/json');
+   toast('已导出 JSON 备份，可随时在「数据备份与导入」恢复');
+  };
+ }
+ const inp=$('clearConfirmInput'),btn=$('clearConfirmBtn'),errEl=$('clearErr');
+ inp.oninput=()=>{btn.disabled=inp.value.trim()!=='清空';if(errEl.textContent)errEl.textContent='';};
+ $('clearAllForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(inp.value.trim()!=='清空')return;
+  btn.disabled=true;btn.textContent='正在清空…';errEl.textContent='';
+  clearTimeout(timer);dirty=false;
+  try{
+   if(window.BenchSync?.clearAllRecords)await window.BenchSync.clearAllRecords();
+   else await tx('readwrite',s=>s.clear());
+   customOrder=[];pinnedSet.clear();saveOrder();savePinned();
+   resetWorkspaceForAccountSwitch();
+   if($('modal').open)$('modal').close();
+   toast('已清空所有实验记录');
+  }catch(err){
+   errEl.textContent=err?.message||'清空失败，请检查网络后重试';
+   btn.disabled=inp.value.trim()!=='清空';
+   btn.textContent=btnLabel;
+  }
+ };
+}
 function openMoreMenu(){
  const m=$('moreMenu'),anchor=$('tools');
  if(!m||!anchor)return;
@@ -1732,6 +1788,8 @@ function openMoreMenu(){
  addSep();
  addRow('moreRelease','✨','版本更新公告','查看 v'+APP_VERSION+' 新增功能与改进',showReleaseNotesModal);
  addRow('moreAbout','ℹ','更新日志与关于','v'+APP_VERSION+' · 开源协议与历史版本',openAboutModal);
+ addSep();
+ addRow('moreClearAll','🗑','清空所有实验记录','清空当前账号全部记录与照片（不可撤销）',openClearAllModal,{danger:true});
  if(isWinHost){
   addSep();
   addRow('moreQuit','⏻','退出电脑端后台服务','结束右下角托盘运行',async()=>{
