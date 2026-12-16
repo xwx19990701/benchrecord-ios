@@ -62,8 +62,9 @@
     <div class="docHead">
      <input id="title" placeholder="未命名实验" maxlength="120" aria-label="实验标题">
      <div class="metaBar">
-      <input id="date" type="date" aria-label="记录日期">
-      <button type="button" id="typeBadge" class="typeBadge" title="点击微调实验种类">自动归纳实验类型</button>
+      <input id="date" type="date" aria-label="记录日期" class="srOnly">
+      <button type="button" id="datePill" class="datePill" aria-haspopup="true"></button>
+      <button type="button" id="typeBadge" class="typeBadge" hidden title="点击调整实验分类"></button>
       <button type="button" id="schedBadge" class="typeBadge schedBadge" hidden title="查看或编辑实验周期计划"></button>
       <i></i>
       <button type="button" id="del" class="ghostDanger smBtn">删除</button>
@@ -91,10 +92,11 @@
       </summary>
       <div class="discBody">
        <div class="propGrid">
-        <label>实验种类<input id="expType" placeholder="如：蛋白免疫印迹 (Western blotting)"></label>
+        <label>实验种类<input id="expType" list="expTypeList" placeholder="如：动物实验-小鼠、分子实验-WB"></label>
         <label>样本或分组<input id="samples" placeholder="样本名称或分组"></label>
         <label>仪器或软件<input id="device" placeholder="型号或版本"></label>
        </div>
+       <datalist id="expTypeList"></datalist>
        <label>过程记录<span class="fieldTip">每行一步</span><textarea id="steps" rows="5" placeholder="整理口述后在此校对，也可直接输入"></textarea></label>
        <details id="notesBox" class="subDisclosure">
         <summary>结果与备注 <span class="fieldTip">不写入 Methods</span></summary>
@@ -115,6 +117,7 @@
        <button type="button" id="reagentPhoto" class="ghostBtn smBtn">📷 传图</button>
        <button id="addItem" class="ghostBtn smBtn">＋ 添加试剂</button>
       </div>
+      <button type="button" id="reagentEmptyHint" class="reagentEmptyHint"></button>
       <div id="items"></div>
      </section>
 
@@ -192,6 +195,7 @@
  </div>
 </div>
 <div id="tileMenu" class="tileMenu" hidden role="menu"></div>
+<div id="datePopover" class="datePopover" hidden></div>
 <dialog id="modal"><div class="row modalHead"><h2 id="caption"></h2><i></i><button id="close" class="ghostBtn smBtn">关闭</button></div><div id="inside"></div></dialog>
 <div role="alert" hidden id="toast"></div>
 <script src="vendor/fflate.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/tesseract.min.js"></script>

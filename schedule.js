@@ -1,6 +1,6 @@
 'use strict';
 (function(){
- const COLORS=['#0f766e','#2563eb','#9333ea','#c2410c','#0369a1','#b45309','#be185d','#4f46e5'];
+ const COLORS=['#0f766e','#2563eb','#7c3aed','#c2410c','#0369a1','#a16207','#be185d','#4338ca'];
 
  function isIsoDate(s){return /^\d{4}-\d{2}-\d{2}$/.test(String(s||'').trim());}
  function parseIso(iso){

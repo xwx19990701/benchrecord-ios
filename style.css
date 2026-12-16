@@ -110,59 +110,74 @@ aside {
   border-color: var(--accent-line);
 }
 
-.listMode {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 4px;
-  background: transparent;
+.listMode, #mListMode {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  width: 100%;
+  background: #ebebea;
+  border-radius: 10px;
 }
 
 .listMode button {
-  padding: 3px 0;
-  font-size: 12px;
+  width: 100%;
+  height: 30px;
+  padding: 0 4px;
+  font-size: 12.5px;
   font-weight: 500;
   border: 0;
-  border-bottom: 1.5px solid transparent;
-  border-radius: 0;
+  border-radius: 7px;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .listMode button:hover {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.55);
   color: var(--ink);
 }
 
 .listMode button.on {
-  background: transparent;
+  background: #ffffff;
   color: var(--ink);
   font-weight: 600;
-  border-bottom-color: var(--ink);
-  box-shadow: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+#mListMode {
+  margin: 2px 0 10px;
+}
+
+#mListMode button {
+  height: 38px;
+  font-size: 13.5px;
 }
 
 .filterBar {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  padding: 0 2px;
+  padding: 0;
 }
 
 .filterBar select {
-  padding: 3px 4px;
-  font-size: 11.5px;
+  padding: 5px 8px;
+  font-size: 12px;
   width: 100%;
   margin: 0;
-  background: transparent;
-  border: 0;
-  color: var(--ink-3);
-  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  border-radius: 8px;
 }
 
 .filterBar select:hover {
-  background: var(--bg-hover);
-  color: var(--ink-2);
+  background: #ffffff;
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
 .listMeta {
@@ -435,7 +450,7 @@ body.reordering * {
 }
 
 .topbar {
-  height: 48px;
+  height: 50px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -577,47 +592,178 @@ nav button.on {
   margin-top: 2px;
 }
 
-#date {
-  width: auto;
-  margin: 0 0 0 -6px;
-  padding: 3px 6px;
+.datePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
   font-size: 12.5px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
+  font-weight: 500;
+  background: var(--bg-subtle);
   color: var(--ink-2);
+  border: 1px solid transparent;
 }
 
-#date:hover, #date:focus {
-  background: var(--bg-subtle);
-  border-color: var(--line);
-  box-shadow: none;
+.datePill:hover, .datePill.open {
+  background: var(--bg-hover);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.dateIcon, .dateCaret {
+  font-size: 11.5px;
+  opacity: 0.72;
+}
+
+.datePopover {
+  position: fixed;
+  z-index: 55;
+  width: min(304px, calc(100vw - 20px));
+  background: #ffffff;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.popSection + .popSection {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.popHead {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+}
+
+.popCheck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.popCheck input {
+  width: auto;
+  margin: 0;
+}
+
+.popAgendaRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink);
+  padding: 3px 0;
+}
+
+.popDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.popAgendaTxt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popActionBtn {
+  margin-top: 6px;
+  font-size: 12.5px;
+  padding: 7px 10px;
 }
 
 .typeBadge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 500;
-  background: transparent;
-  color: var(--ink-3);
-  border: 1px solid transparent;
+  font-weight: 550;
+  background: #f1f1ed;
+  color: var(--ink);
+  border: 1px solid var(--line);
   max-width: 100%;
   white-space: normal;
   text-align: left;
 }
 
 .typeBadge:hover {
+  background: var(--bg-hover);
+  border-color: var(--line-strong);
+}
+
+.reagentEmptyHint {
+  width: 100%;
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-strong);
+  background: #fafaf8;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+  white-space: normal;
+}
+
+.reagentEmptyHint:hover {
   background: var(--bg-subtle);
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+.taxPickerBody {
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.taxGroup + .taxGroup {
+  margin-top: 10px;
+}
+
+.taxGroupTitle {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ink-3);
+  margin-bottom: 5px;
+}
+
+.taxChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.taxChip {
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
   color: var(--ink-2);
 }
 
-.typeBadge.detected {
-  background: #f2f2ee;
+.taxChip:hover {
+  background: var(--bg-hover);
   color: var(--ink);
-  font-weight: 550;
+}
+
+.taxChip.on {
+  background: var(--ink);
+  color: #ffffff;
 }
 
 .schedBadge {
@@ -644,10 +790,10 @@ nav button.on {
 .composer {
   background: #ffffff;
   border: 1px solid #e4e4df;
-  border-radius: var(--radius-lg);
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.035), 0 1px 2px rgba(0, 0, 0, 0.02);
-  padding: 14px 16px 10px;
-  margin: 10px 0 20px;
+  border-radius: 18px;
+  box-shadow: 0 3px 18px rgba(0, 0, 0, 0.038), 0 1px 2px rgba(0, 0, 0, 0.02);
+  padding: 15px 17px 11px;
+  margin: 12px 0 20px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1391,12 +1537,29 @@ dialog::backdrop {
   border-radius: 10px;
   background: #ffffff;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   padding: 0;
   font-size: 14px;
   font-weight: 500;
   color: var(--ink);
+}
+
+.calMonthDots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 6px;
+}
+
+.calMonthDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  flex: none;
 }
 
 .calMonthCell:hover {
@@ -1415,12 +1578,12 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-.calMonthCell.today span {
+.calMonthCell.today > span:first-child {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
   background: var(--ink);
   color: #ffffff;
@@ -1705,11 +1868,13 @@ dialog::backdrop {
   .canvasWrap { padding: 14px 14px 48px; overflow: visible; }
   #title { font-size: 22px; }
   .propGrid, .grid, .card .grid, .schedGrid { grid-template-columns: 1fr; gap: 4px; }
-  .calMonthCell { height: 48px; font-size: 13px; }
+  .calMonthCell { height: 54px; font-size: 13px; gap: 2px; }
+  .calMonthCell.today > span:first-child { width: 25px; height: 25px; font-size: 12.5px; }
   .refSearchBar { flex-wrap: wrap; }
   .refSearchBar input { width: 100%; flex: 1 1 100%; }
   .actionRow { flex-wrap: wrap; }
   input, textarea, select, label input, label textarea, .card textarea { font-size: 16px; }
-  #date { width: auto; font-size: 13.5px; padding: 4px 6px; }
+  .listMode button, #mListMode button { height: 38px; font-size: 13.5px; }
+  .filterBar select { height: 36px; font-size: 13px; }
   .footBar { flex-wrap: wrap; gap: 8px; }
 }

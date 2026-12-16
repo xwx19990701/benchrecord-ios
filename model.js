@@ -1,12 +1,51 @@
 'use strict';
-const kinds={WB:['Western blotting','蛋白免疫印迹'],IF:['Immunofluorescence staining','免疫荧光染色'],CF:['Confocal microscopy','共聚焦显微成像'],OTHER:['Experimental procedure','本次实验']};
+const kinds={WB:['Western blotting','分子实验-WB'],IF:['Immunofluorescence','组织实验-IF与共聚焦'],CF:['Confocal microscopy','组织实验-IF与共聚焦'],OTHER:['Experimental procedure','本次实验']};
+const EXPERIMENT_TAXONOMY=[
+ {group:'动物实验',items:['动物实验-小鼠','动物实验-大鼠','动物实验-行为学','动物实验-活体成像','动物实验-其他动物']},
+ {group:'细胞实验',items:['细胞实验-培养传代','细胞实验-转染与病毒','细胞实验-增殖与毒性','细胞实验-凋亡与周期','细胞实验-迁移与侵袭','细胞实验-流式细胞术','细胞实验-共培养与代谢']},
+ {group:'分子实验',items:['分子实验-WB','分子实验-qPCR','分子实验-PCR与克隆','分子实验-ELISA','分子实验-Co-IP与Pull-down','分子实验-ChIP与报告基因','分子实验-核酸与蛋白提取']},
+ {group:'组织实验',items:['组织实验-HE与常规染色','组织实验-IHC','组织实验-IF与共聚焦','组织实验-电镜','组织实验-石蜡与冰冻切片']},
+ {group:'组学实验',items:['组学实验-转录组测序','组学实验-单细胞测序','组学实验-蛋白与代谢组','组学实验-表观与基因组']},
+ {group:'微生物与免疫',items:['微生物实验-培养与药敏','免疫实验-功能与抗体检测']},
+ {group:'临床样本',items:['临床样本-血常规与生化','临床样本-样本库处理']},
+ {group:'数据分析',items:['数据分析-生信与统计']}
+];
+const TAXONOMY_EN={
+ '分子实验-WB':'Western blotting',
+ '分子实验-qPCR':'RT-qPCR',
+ '分子实验-PCR与克隆':'PCR and molecular cloning',
+ '分子实验-ELISA':'ELISA',
+ '分子实验-Co-IP与Pull-down':'Co-immunoprecipitation',
+ '分子实验-ChIP与报告基因':'ChIP assay',
+ '分子实验-核酸与蛋白提取':'Nucleic acid and protein extraction',
+ '组织实验-IF与共聚焦':'Immunofluorescence / Confocal microscopy',
+ '组织实验-IHC':'Immunohistochemistry',
+ '组织实验-HE与常规染色':'H&E staining',
+ '组织实验-电镜':'Electron microscopy',
+ '组织实验-石蜡与冰冻切片':'Tissue sectioning',
+ '细胞实验-流式细胞术':'Flow cytometry',
+ '细胞实验-培养传代':'Cell culture',
+ '细胞实验-转染与病毒':'Cell transfection',
+ '细胞实验-增殖与毒性':'Cell proliferation assay',
+ '细胞实验-凋亡与周期':'Apoptosis and cell cycle assay',
+ '细胞实验-迁移与侵袭':'Cell migration and invasion assay',
+ '动物实验-小鼠':'In vivo mouse experiment',
+ '动物实验-大鼠':'In vivo rat experiment',
+ '动物实验-活体成像':'In vivo bioluminescence imaging',
+ '组学实验-转录组测序':'RNA sequencing',
+ '组学实验-单细胞测序':'Single-cell RNA sequencing'
+};
 function inferExperimentType(text){
  const s=String(text||'').normalize('NFKC');
  const rules=[
-  [/共聚焦|confocal/i,'共聚焦显微成像 (Confocal microscopy)','CF'],
-  [/免疫荧光|\bIF\b|immunofluorescence/i,'免疫荧光染色 (Immunofluorescence)','IF'],
-  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,'蛋白免疫印迹 (Western blotting)','WB'],
-  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR/i,'实时荧光定量 PCR (RT-qPCR)','OTHER']
+  [/共聚焦|confocal|免疫荧光|\bIF\b|immunofluorescence/i,'组织实验-IF与共聚焦','IF'],
+  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,'分子实验-WB','WB'],
+  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR/i,'分子实验-qPCR','OTHER'],
+  [/免疫组化|\bIHC\b|immunohistochem/i,'组织实验-IHC','OTHER'],
+  [/流式|\bFACS\b|flow\s*cytometr/i,'细胞实验-流式细胞术','OTHER'],
+  [/\bELISA\b|酶联免疫/i,'分子实验-ELISA','OTHER'],
+  [/小鼠|裸鼠|C57BL|BALB\/c|\bmice\b|\bmouse\b/i,'动物实验-小鼠','OTHER'],
+  [/大鼠|SD大鼠|Wistar|\brat\b|\brats\b/i,'动物实验-大鼠','OTHER']
  ];
  for(const [re,expType,legacyType] of rules)if(re.test(s))return {expType,legacyType};
  return {expType:'',legacyType:''};
@@ -17,7 +56,7 @@ function techNamePair(r){
  const k=kinds[r?.type];
  return {
   zh:r?.expSummary?.experimentNameZh||expStr||k?.[1]||'本次实验',
-  en:r?.expSummary?.experimentNameEn||parenEn||k?.[0]||'Experimental procedure'
+  en:r?.expSummary?.experimentNameEn||TAXONOMY_EN[expStr]||parenEn||k?.[0]||'Experimental procedure'
  };
 }
 function source(r){
@@ -89,7 +128,7 @@ function xml(s){return s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replaceAll(
 function exportLines(r){
  const tp=techNamePair(r);
  const refExcerpt=r.refPaper?.excerpt?'参考原文片段摘录：\n'+String(r.refPaper.excerpt).slice(0,1200):'';
- return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord v2.0.0  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
+ return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord v2.1.0  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
 }
 function docx(lines){
  const data={},put=(k,v)=>data[k]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+v);
