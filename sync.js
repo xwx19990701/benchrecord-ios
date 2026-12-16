@@ -50,19 +50,20 @@
   else entry.resolve({status,text});
  };
 
- async function postJson(url,headers,bodyObj){
+ async function postJson(url,headers,bodyObj,timeoutMs=95000){
   const bodyStr=JSON.stringify(bodyObj);
   let status,text;
+  const ms=Math.max(1500,Number(timeoutMs)||95000);
   if(A&&typeof A.httpRequest==='function'){
    const reqId='h'+(++nativeSeq)+'_'+Date.now();
    const res=await new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{nativePending.delete(reqId);reject(new Error('请求超时，请检查网络连接'))},95000);
+    const timer=setTimeout(()=>{nativePending.delete(reqId);reject(new Error('请求超时，请检查网络连接'))},ms);
     nativePending.set(reqId,{resolve,reject,timer});
     A.httpRequest(reqId,url,JSON.stringify(headers),bodyStr);
    });
    status=res.status;text=res.text;
   }else{
-   const resp=await fetch(url,{method:'POST',cache:'no-store',headers,body:bodyStr,signal:AbortSignal.timeout(95000)});
+   const resp=await fetch(url,{method:'POST',cache:'no-store',headers,body:bodyStr,signal:AbortSignal.timeout(ms)});
    status=resp.status;text=await resp.text();
   }
   let obj={};
@@ -128,18 +129,19 @@
   if(typeof window.resetWorkspaceForAccountSwitch==='function')window.resetWorkspaceForAccountSwitch();
  }
 
- async function remoteCall(op,values={}){
+ async function remoteCall(op,values={},opts={}){
+  const ms=opts.timeoutMs||18000;
   if(cfg.mode==='cloud'){
    const url=normalizeUrl(cfg.cloudUrl)+'/api/bench';
    const headers={'Content-Type':'application/json'};
    if(cfg.token)headers['X-Bench-Session']=cfg.token;
-   return postJson(url,headers,{op,...values});
+   return postJson(url,headers,{op,...values},ms);
   }
   if(cfg.mode==='lan'){
    const url=lanBaseUrl()+'/api/sync';
    const headers={'Content-Type':'application/json'};
    if(!isLoopbackWin()&&cfg.lanPin)headers['X-Bench-Pin']=cfg.lanPin;
-   return postJson(url,headers,{op,...values});
+   return postJson(url,headers,{op,...values},ms);
   }
   throw new Error('尚未配置同步方式');
  }
@@ -457,16 +459,21 @@
     $('cloudLogoutBtn').onclick=async()=>{
      const btn=$('cloudLogoutBtn');
      if(btn)btn.disabled=true;
+     const oldMode=cfg.mode,oldUrl=normalizeUrl(cfg.cloudUrl),oldToken=cfg.token;
      try{
       if(dirty&&typeof save==='function')await save();
-      if(isActive()&&pendingSet.size>0)await syncNow({silent:true});
+      if(isActive()&&pendingSet.size>0){
+       await Promise.race([syncNow({silent:true}).catch(()=>{}),new Promise(res=>setTimeout(res,2500))]);
+      }
      }catch{}
-     try{await remoteCall('logout')}catch{}
+     if(oldMode==='cloud'&&oldUrl&&oldToken){
+      postJson(oldUrl+'/api/bench',{'Content-Type':'application/json','X-Bench-Session':oldToken},{op:'logout'},3000).catch(()=>{});
+     }
      await clearLocalRecordsStore();
      await setActiveOwner('local');
      cloudAuthMode='login';
      cfg.mode='none';cfg.token='';cfg.lastSync=0;lastError='';saveCfg();updateChrome();
-     await window.BenchAI?.checkServerAi?.();
+     window.BenchAI?.checkServerAi?.();
      if(typeof writing==='function'&&!$('writing')?.hidden)writing();
      renderSyncModal();
      toast('已退出账号并清理本机缓存');

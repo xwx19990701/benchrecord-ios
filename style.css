@@ -1588,34 +1588,61 @@ dialog::backdrop {
 }
 
 .calMonthCell {
-  height: 68px;
+  min-height: 70px;
+  height: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 8px 4px 6px;
   font-size: 14px;
   font-weight: 500;
   color: var(--ink);
 }
 
 .calMonthDots {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 6px;
+  width: 100%;
+  min-height: 7px;
 }
 
 .calMonthDot {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   flex: none;
+  box-sizing: border-box;
+  display: inline-block;
+}
+
+.calMonthDot.hollow {
+  background: #ffffff;
+  border: 1.5px solid currentColor;
+}
+
+.calMonthLegend {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.calMonthLegend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .calMonthCell:hover {
@@ -2180,8 +2207,11 @@ dialog::backdrop {
   .canvasWrap { padding: 14px 14px 48px; overflow: visible; }
   #title { font-size: 22px; }
   .propGrid, .grid, .card .grid, .schedGrid { grid-template-columns: 1fr; gap: 4px; }
-  .calMonthCell { height: 54px; font-size: 13px; gap: 2px; }
+  .calMonthCell { min-height: 58px; height: auto; padding: 6px 2px 5px; font-size: 13px; gap: 4px; }
   .calMonthCell.today > span:first-child { width: 25px; height: 25px; font-size: 12.5px; }
+  .calMonthDots { gap: 2.5px; }
+  .calMonthDot { width: 5.5px; height: 5.5px; }
+  .calMonthDot.hollow { border-width: 1.4px; }
   .calToolbar { gap: 8px; padding-bottom: 12px; margin-bottom: 12px; }
   .calHeading { font-size: 16px; }
   .calViewMode { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }

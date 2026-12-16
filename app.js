@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.4.0';
+const APP_VERSION='2.4.1';
 const APP_CHANGELOG=[
+ ['v2.4.1',['月视图改为完整显示当日全部实验圆点（取消最多 3 点限制），用实心圆表示当日有操作/单日实验、空心圆表示仍在周期内但当日无操作节点','优化「退出账号」为即时响应：弱网或断网环境下不再卡死等待超时，后台静默注销令牌']],
  ['v2.4.0',['彻底隔离多账号本地缓存：退出或切换云端账号时自动清理上一账号的本机缓存，杜绝记录串台','左侧「类型」升级为清晰的三级递进树形分类（一级大类 → 二级子类 → 三级实验记录）','修复自动同步刷新后分组自动重新展开的问题，手动折叠的分组始终保持收起']],
  ['v2.3.2',['修复手机端「周视图」仅显示前三天且无法缩小的布局 Bug，现一屏完整呈现周一至周日 7 天跨度','优化手机端周视图实验色块与操作标签排布：自动紧凑截断防撑高，点日期或标签直达日视图查看完整操作']],
  ['v2.3.1',['修复周期计划编辑框输入天数/名称时焦点丢失的 Bug','修复多端同步时 AI 审稿待补清单丢失、登录过期后 AI 状态未重置及未登录状态 PubMed 代理未生效问题','修复日历视图拖入/粘贴图片未切回编辑页、切换模型服务商误沿用旧密钥、空记录切换与备份取消导入等细节问题','全面清理旧版 Windows/安卓独立安装包与旧顶栏按钮文案，全站文案统一为 Web / PWA 架构']],
@@ -1211,18 +1212,34 @@ function renderCalendar(){
    btn.className='calMonthCell'+(c.inMonth?'':' out')+(c.iso===today?' today':'')+(c.iso===calDate?' selected':'');
    const sp=document.createElement('span');sp.textContent=String(c.day);btn.append(sp);
    const dayData=S.getEntriesForDate(recs,c.iso);
-   const dotColors=[...dayData.scheduled.map(x=>x.color),...(dayData.singleDay.length?['#9b9b94']:[])].slice(0,3);
-   if(dotColors.length){
+   const activeDots=[];
+   const passiveDots=[];
+   for(const x of dayData.scheduled){
+    if(x.tasks&&x.tasks.length)activeDots.push({color:x.color,solid:true,tip:x.label+'（Day '+x.dayNum+'：'+x.tasks.join('、')+'）'});
+    else passiveDots.push({color:x.color,solid:false,tip:x.label+'（Day '+x.dayNum+' · 周期进行中）'});
+   }
+   for(const s of dayData.singleDay){
+    activeDots.push({color:'#52524c',solid:true,tip:s.title+'（单日实验）'});
+   }
+   const allDots=[...activeDots,...passiveDots];
+   if(allDots.length){
     const dots=document.createElement('span');dots.className='calMonthDots';dots.setAttribute('aria-hidden','true');
-    for(const col of dotColors){
-     const dot=document.createElement('i');dot.className='calMonthDot';dot.style.background=col;dots.append(dot);
+    for(const d of allDots){
+     const dot=document.createElement('span');
+     dot.className='calMonthDot '+(d.solid?'solid':'hollow');
+     if(d.solid)dot.style.background=d.color;
+     else dot.style.color=d.color;
+     dots.append(dot);
     }
     btn.append(dots);
+    btn.title=c.iso+'：'+(activeDots.length?'当日操作 '+activeDots.length+' 项':'当日无操作')+(passiveDots.length?' · 周期观察 '+passiveDots.length+' 项':'')+'\n'+allDots.map(d=>d.tip).join('\n');
    }
    btn.onclick=()=>{calDate=c.iso;calView='day';try{localStorage.setItem('bench.ui.calView','day');}catch{}renderCalendar();};
    grid.append(btn);
   }
-  body.replaceChildren(grid);
+  const legend=document.createElement('div');legend.className='calMonthLegend';
+  legend.innerHTML='<span><span class="calMonthDot solid" style="background:#0f766e"></span>当日有操作 / 单日实验</span><span><span class="calMonthDot hollow" style="color:#0f766e"></span>周期进行中（当日无操作）</span>';
+  body.replaceChildren(grid,legend);
   return;
  }
 
