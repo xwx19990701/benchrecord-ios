@@ -404,6 +404,7 @@
    return;
   }
   const curPreset=cur.preset||'zhipu';
+  let savedPreset=curPreset,savedBaseUrl=cur.baseUrl||'';
   const presetOpts=Object.entries(PRESETS).map(([k,v])=>'<option value="'+k+'"'+(curPreset===k?' selected':'')+'>'+esc(v.label)+'</option>').join('');
   $('inside').innerHTML=
    '<div class="syncCard"><p id="devActiveLine" class="syncStatus" style="margin:0"><b>当前全站生效模型：</b>'+(cur.hasKey?(esc(cur.textModel)+(cur.visionModel?' · 识图：'+esc(cur.visionModel):'（未开识图）')):'尚未保存 API Key')+'</p>'+
@@ -425,6 +426,10 @@
    const p=PRESETS[$('devPreset').value];
    if(!p||$('devPreset').value==='custom')return;
    $('devUrl').value=p.url;$('devText').value=p.text;$('devVision').value=p.vision;
+   if($('devPreset').value!==savedPreset&&!$('devKey').value.trim()){
+    $('devKey').placeholder='已切换服务商，请粘贴新服务商的 API Key';
+    if($('devMsg')){$('devMsg').className='syncStatus';$('devMsg').textContent='提示：已切换模型服务商，请粘贴对应的新 API Key 后再测试或保存。';}
+   }
   };
   const readDev=()=>({
    preset:$('devPreset').value,
@@ -434,8 +439,10 @@
    visionModel:$('devVision').value.trim(),
    hourlyLimit:Number($('devLimit').value)||80
   });
+  const needNewKey=()=>Boolean(savedBaseUrl&&$('devUrl').value.trim()!==savedBaseUrl&&!$('devKey').value.trim());
   $('devTestBtn').onclick=async()=>{
    const msg=$('devMsg'),btn=$('devTestBtn');
+   if(needNewKey()){msg.className='errText';msg.textContent='您切换了模型服务商 / 接口地址，请填写新服务商对应的 API Key（不可沿用旧服务商密钥）。';$('devKey')?.focus();return;}
    msg.className='syncStatus';msg.textContent='正在测试上游模型连通性…';btn.disabled=true;
    try{
     const res=await callServer('admin_test',readDev());
@@ -447,9 +454,12 @@
   $('devAiForm').onsubmit=async e=>{
    e.preventDefault();
    const msg=$('devMsg'),btn=$('devSaveBtn');
+   if(needNewKey()){msg.className='errText';msg.textContent='您切换了模型服务商 / 接口地址，请填写新服务商对应的 API Key（不可沿用旧服务商密钥）。';$('devKey')?.focus();return;}
    msg.className='syncStatus';msg.textContent='正在保存全站模型配置…';btn.disabled=true;
    try{
     const saved=await callServer('admin_save',readDev());
+    savedPreset=saved?.preset||$('devPreset').value;
+    savedBaseUrl=saved?.baseUrl||$('devUrl').value.trim();
     if($('devActiveLine')){
      $('devActiveLine').innerHTML='<b>当前全站生效模型：</b>'+(saved?.hasKey?(esc(saved.textModel||'')+(saved.visionModel?' · 识图：'+esc(saved.visionModel):'（未开识图）')):'尚未保存 API Key');
     }
@@ -468,7 +478,7 @@
  function openAiModal(){
   if(!window.BenchSync?.isLoopbackWin?.()){
    if(serverAi.isAdmin)return openDevModal();
-   toast('AI 模型由开发者统一托管，请点「同步」登录账号后直接使用');
+   toast('AI 模型由开发者统一托管，请点右上角「登录」登录后直接使用');
    return;
   }
   const srv=window.BenchSync?.getServerInfo?.();
@@ -499,7 +509,7 @@
    '<p id="aiMsg" class="syncStatus"></p>'+
    '<div class="row"><button type="button" id="aiTest">测试连接</button><button type="submit" class="primary" style="flex:1">保存设置</button></div>'+
    '</form>'+
-   '<p class="sub">提示：智谱接口禁止普通网页直接跨域调用；在 Windows 电脑端或 Android App 中可直接填 Key 使用，在 iOS / 浏览器网页版请先点顶部「同步」登录云端账号（自动免 Key 使用后台智谱托管）。</p>'
+   '<p class="sub">提示：普通网页版请直接点右上角「登录」使用账号云端同步与全站托管 AI；此处仅用于本机自建调试。</p>'
   );
 
   $('aiPreset').onchange=()=>{

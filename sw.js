@@ -1,4 +1,4 @@
-const cache="bench-d831150f37d6", files=["./", "./ai.js", "./app.js", "./icon.png", "./index.html", "./manifest.webmanifest", "./model.js", "./pubmed.js", "./schedule.js", "./small.png", "./style.css", "./sync.js", "./vendor/chi_sim.traineddata.gz", "./vendor/core.wasm.js", "./vendor/eng.traineddata.gz", "./vendor/fflate.js", "./vendor/NOTICE.txt", "./vendor/qrcode.js", "./vendor/tesseract.min.js", "./vendor/worker.min.js"];
+const cache="bench-a0fd07ad2c4c", files=["./", "./ai.js", "./app.js", "./icon.png", "./index.html", "./manifest.webmanifest", "./model.js", "./pubmed.js", "./schedule.js", "./small.png", "./style.css", "./sync.js", "./vendor/chi_sim.traineddata.gz", "./vendor/core.wasm.js", "./vendor/eng.traineddata.gz", "./vendor/fflate.js", "./vendor/NOTICE.txt", "./vendor/qrcode.js", "./vendor/tesseract.min.js", "./vendor/worker.min.js"];
 self.oninstall=e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(files)).then(()=>self.skipWaiting()));
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('bench-')&&k!==cache).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
 self.onfetch=e=>{

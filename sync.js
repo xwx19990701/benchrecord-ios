@@ -162,6 +162,7 @@
   if(Array.isArray(doc.refCandidates))out.refCandidates=doc.refCandidates;
   if(typeof doc.refFingerprint==='string')out.refFingerprint=doc.refFingerprint;
   if(doc.schedule&&typeof doc.schedule==='object')out.schedule=doc.schedule;
+  if(Array.isArray(doc.aiMissing))out.aiMissing=doc.aiMissing.map(v=>str(v)).filter(Boolean);
   return out;
  }
 
@@ -324,6 +325,8 @@
    lastError=e.message||'同步失败';
    if(e.status===401&&cfg.mode==='cloud'){
     cfg.token='';saveCfg();
+    window.BenchAI?.checkServerAi?.();
+    if(typeof writing==='function'&&!$('writing')?.hidden)writing();
     lastError='云端登录已过期，请重新登录';
     if(!silent)toast(lastError);
    }else if(!silent){
@@ -431,11 +434,11 @@
      '<label>新密码<input type="password" id="sNewPw" minlength="6" maxlength="128" autocomplete="new-password" required placeholder="至少 6 位新密码"></label>'+
      '<label>再次输入新密码<input type="password" id="sNewPw2" minlength="6" maxlength="128" autocomplete="new-password" required placeholder="再次输入新密码"></label>'+
      '<p id="sPwMsg" class="syncStatus"></p><button type="submit" id="sPwSubmit" class="full">确认修改密码</button></form></details>'+
-     '<p class="sub">使用同一邮箱和密码登录 Windows 版、安卓 App 或 iOS GitHub Pages 桌面版，即可自动双向同步实验记录与标签照片。</p>';
+     '<p class="sub">在电脑浏览器、iPhone 或安卓手机打开同一网址（或添加到桌面 / 主屏幕后的应用）并登录同一邮箱，即可自动双向同步实验记录与标签照片。</p>';
     $('cloudSyncBtn').onclick=async()=>{await syncNow({silent:false});if($('modal').open)renderSyncModal()};
     $('cloudLogoutBtn').onclick=async()=>{
      try{await remoteCall('logout')}catch{}
-     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();await window.BenchAI?.checkServerAi?.();renderSyncModal();
+     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();await window.BenchAI?.checkServerAi?.();if(typeof writing==='function'&&!$('writing')?.hidden)writing();renderSyncModal();
     };
     $('syncPwForm').onsubmit=async e=>{
      e.preventDefault();
@@ -483,6 +486,7 @@
      const res=await postJson(url+'/api/bench',{'Content-Type':'application/json'},{op:cloudAuthMode,email:addr,proof:await proof(addr,pw)});
      cfg.mode='cloud';cfg.cloudUrl=url;cfg.email=res.email||addr;cfg.token=res.token;lastError='';saveCfg();
      await window.BenchAI?.checkServerAi?.();
+     if(typeof writing==='function'&&!$('writing')?.hidden)writing();
      await syncNow({silent:false});
      if($('modal').open)renderSyncModal();
     }catch(err){
@@ -506,7 +510,7 @@
     '<p id="lanCtlMsg" class="errText"></p>'+
     '<p class="syncStatus" style="margin-top:10px">当前本机同步模式：'+(activeLan?'已启用':'未启用')+' · 上次同步：'+esc(fmtTime(cfg.lastSync))+'</p>'+
     '<div class="row" style="margin-top:10px"><button id="lanUsePc" class="primary" style="flex:1">'+(activeLan?'立即与本机服务同步':'启用并立即同步')+'</button>'+(activeLan?'<button id="lanStopBtn">断开</button>':'')+'</div></div>'+
-    '<p class="sub">纯本地 Wi-Fi 同步不上传云端。开启手机访问后，电脑顶部会出现「手机」二维码按钮，安卓 App 或手机浏览器在「同步 → 局域网同步」输入地址与配对码即可同步。</p>';
+    '<p class="sub">纯本地 Wi-Fi 同步不上传云端。开启手机访问后，同一 Wi-Fi 下的手机浏览器在「登录 → 局域网同步」输入上方地址与配对码即可同步。</p>';
    const ctl=async op=>{
     const msg=$('lanCtlMsg');if(msg)msg.textContent='';
     try{
@@ -532,17 +536,17 @@
   const httpsBrowser=!A&&location.protocol==='https:';
   if(httpsBrowser){
    body.innerHTML=
-    '<p class="warn">当前为 HTTPS 网页版（如 GitHub Pages 桌面版）。受限于苹果 Safari 等浏览器的混合内容安全策略，HTTPS 页面无法直接访问电脑的 HTTP 局域网地址。</p>'+
-    '<div class="syncCard"><p><b>建议方案：</b></p><p class="sub">1. 在左侧「云端同步」登录同一邮箱和密码，即可跨网与电脑、安卓同步。</p><p class="sub">2. 若需纯内网不同步云端，请用手机直接打开电脑「同步 → 局域网同步」显示的 <code>http://电脑IP:18467/</code> 进行局域网同步。</p></div>';
+    '<p class="warn">当前为 HTTPS 网页版。受限于浏览器的混合内容安全策略，HTTPS 页面无法直接访问本机 HTTP 局域网地址。</p>'+
+    '<div class="syncCard"><p><b>建议方案：</b></p><p class="sub">1. 在左侧「云端同步」登录同一邮箱和密码，即可跨网在电脑、iPhone 与安卓手机间自动同步。</p><p class="sub">2. 若需纯内网不同步云端，请用手机浏览器直接打开电脑端「账号 → 局域网同步」显示的 <code>http://电脑IP:18467/</code> 进行局域网同步。</p></div>';
    return;
   }
 
   const connectedLan=cfg.mode==='lan'&&lanBaseUrl();
   body.innerHTML=
-   '<p class="sub">连接同一 Wi-Fi 下的 Windows 电脑端，无需外网即可双向同步记录与照片。</p>'+
+   '<p class="sub">连接同一 Wi-Fi 下的本机服务，无需外网即可双向同步记录与照片。</p>'+
    '<form id="lanForm" style="margin-top:10px">'+
    '<label>电脑端局域网地址<input id="lUrl" required value="'+esc(cfg.lanUrl||(location.protocol==='http:'?location.origin:''))+'" placeholder="http://192.168.1.100:18467"></label>'+
-   '<label>6 位局域网配对码<input id="lPin" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" value="'+esc(cfg.lanPin)+'" placeholder="查看电脑端「同步 → 局域网同步」中的 6 位数字"></label>'+
+   '<label>6 位局域网配对码<input id="lPin" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" value="'+esc(cfg.lanPin)+'" placeholder="查看电脑端「账号 → 局域网同步」中的 6 位数字"></label>'+
    '<p id="lErr" class="errText">'+(lastError?esc(lastError):'')+'</p>'+
    (connectedLan?'<p class="okText">已连接：'+esc(lanBaseUrl())+' · 上次同步：'+esc(fmtTime(cfg.lastSync))+'</p>':'')+
    '<div class="row"><button type="submit" id="lSubmit" class="primary" style="flex:1">'+(connectedLan?'立即同步':'连接并立即同步')+'</button>'+(connectedLan?'<button type="button" id="lStop">断开</button>':'')+'</div>'+

@@ -198,25 +198,27 @@
    if(/^(?:从|自)?(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}月\d{1,2}[日号])\s*(?:开始|起)$/i.test(cl))continue;
    if(/^(?:为期|共计?|总共|持续|连续|周期)\s*[0-9一二两三四五六七八九十百]+\s*(?:天|日|周|星期|个月|月)$/.test(cl))continue;
 
-   const dailyM=cl.match(/^(?:每天|每日)\s*(.+)$/);
+   const clCore=cl.replace(/^(?:之后|以后|随后|然后|接着|并且|同时|期间|后续|还要|需|需要)+\s*/,'');
+
+   const dailyM=clCore.match(/^(?:每天|每日)\s*(.+)$/);
    if(dailyM){
     const task=cleanTaskText(dailyM[1]);
     if(task){rules.push({kind:'every',interval:1,startDay:1,endDay:days||365,task});continue;}
    }
-   const everyM=cl.match(/^每\s*隔?\s*([0-9一二两三四五六七八九十百]+)\s*(天|日|周|星期)\s*(.+)$/);
+   const everyM=clCore.match(/^每\s*隔?\s*([0-9一二两三四五六七八九十百]+)\s*(天|日|周|星期)\s*(.+)$/);
    if(everyM){
     const n=parseCnInt(everyM[1]);
     const interval=Number.isFinite(n)&&n>=1?(/周|星期/.test(everyM[2])?n*7:n):0;
     const task=cleanTaskText(everyM[3]);
     if(interval>=1&&task){rules.push({kind:'every',interval,startDay:1,endDay:days||365,task});continue;}
    }
-   const weeklyM=cl.match(/^每\s*(?:周|星期)\s*(.+)$/);
+   const weeklyM=clCore.match(/^每\s*(?:周|星期)\s*(.+)$/);
    if(weeklyM){
     const task=cleanTaskText(weeklyM[1]);
     if(task){rules.push({kind:'every',interval:7,startDay:1,endDay:days||365,task});continue;}
    }
 
-   const daySpecificM=cl.match(/^(?:(?:在|于)\s*)?(?:第\s*([0-9一二两三四五六七八九十百、,，\s和及与至到-]+)\s*[天日]|(?:day|D)\s*([0-9、,，\s和及与-]+))\s*[:：]?\s*(.+)$/i);
+   const daySpecificM=clCore.match(/^(?:(?:在|于)\s*)?(?:第\s*([0-9一二两三四五六七八九十百、,，\s和及与至到-]+)\s*[天日]|(?:day|D)\s*([0-9、,，\s和及与-]+))\s*[:：]?\s*(.+)$/i);
    if(daySpecificM){
     const spec=daySpecificM[1]||daySpecificM[2];
     const dayList=expandDaySpec(spec);

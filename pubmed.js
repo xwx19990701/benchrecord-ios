@@ -195,9 +195,11 @@
    return text;
   }
   const srv=window.BenchSync?.getServerInfo?.();
-  if(srv?.url&&typeof srv.url==='string'){
+  const isHostedPage=!window.BenchNative&&!['18467','18468','18469'].includes(location.port)&&((location.protocol==='https:'&&!/\.github\.io$/i.test(location.hostname))||location.protocol==='http:');
+  const proxyBase=srv?.url||(isHostedPage?location.origin:'');
+  if(proxyBase&&typeof proxyBase==='string'){
    try{
-    const r=await fetch(srv.url.replace(/\/+$/,'')+'/api/pubmed',{
+    const r=await fetch(proxyBase.replace(/\/+$/,'')+'/api/pubmed',{
      method:'POST',
      headers:{'Content-Type':'application/json'},
      body:JSON.stringify({url}),
