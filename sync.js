@@ -209,6 +209,7 @@
    for(const id of pendingDelete){if(st.versions[id])st.deletedIds[id]=st.versions[id];delete st.dirtyIds[id];}
    pendingDirty.clear();pendingDelete.clear();
    const listRes=await remoteCall('list');
+   if(listRes.email&&cfg.email!==listRes.email){cfg.email=listRes.email;saveCfg();}
    const remoteMap=new Map((listRes.rows||[]).map(row=>[row.id,row]));
 
    // 1. Push local deletions
@@ -572,6 +573,12 @@
    const pin=location.hash.slice(5);
    history.replaceState(null,'',location.pathname+location.search);
    cfg.mode='lan';cfg.lanUrl=location.origin;cfg.lanPin=pin;saveCfg();
+  }
+  if(isSelfHostedOrigin()&&!cfg.token){
+   try{
+    const legacyTok=sessionStorage.getItem('bench.session');
+    if(legacyTok){cfg.mode='cloud';cfg.cloudUrl=DEFAULT_CLOUD;cfg.token=legacyTok;saveCfg();}
+   }catch{}
   }
   await refreshHostInfo();
   updateChrome();
