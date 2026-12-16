@@ -9,7 +9,7 @@
   custom:{label:'自定义 OpenAI 兼容接口',url:'',text:'',vision:''}
  };
  let cfg=loadCfg();
- let serverAi={checked:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
+ let serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
 
  function loadCfg(){
   const def={mode:'auto',preset:'zhipu',baseUrl:PRESETS.zhipu.url,apiKey:'',textModel:PRESETS.zhipu.text,visionModel:PRESETS.zhipu.vision};
@@ -150,18 +150,20 @@
  function isVisionReady(){return !!activeChannel(true);}
  function isAdmin(){return !!serverAi.isAdmin;}
 
+ function hasCheckedOk(){return !!serverAi.ok;}
+
  async function checkServerAi(){
   const srv=window.BenchSync?.getServerInfo?.();
   if(!srv||typeof srv.url!=='string'||!srv.token){
-   serverAi={checked:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
+   serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
    updateAiChrome();
    return serverAi;
   }
   try{
    const res=await window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op:'status'});
-   serverAi={checked:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||'',isAdmin:!!res.isAdmin};
+   serverAi={checked:true,ok:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||'',isAdmin:!!res.isAdmin};
   }catch{
-   serverAi={checked:true,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
+   serverAi={checked:true,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
   }
   updateAiChrome();
   return serverAi;
@@ -548,5 +550,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,isAdmin,organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAdmin,hasCheckedOk,organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

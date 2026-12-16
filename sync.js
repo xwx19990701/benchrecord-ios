@@ -211,6 +211,7 @@
    pendingDirty.clear();pendingDelete.clear();
    const listRes=await remoteCall('list');
    if(listRes.email&&cfg.email!==listRes.email){cfg.email=listRes.email;saveCfg();}
+   if(cfg.mode==='cloud'&&cfg.token&&!window.BenchAI?.hasCheckedOk?.())window.BenchAI?.checkServerAi?.();
    const remoteMap=new Map((listRes.rows||[]).map(row=>[row.id,row]));
 
    // 1. Push local deletions
@@ -601,10 +602,14 @@
  document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){
    if(isLoopbackWin()&&cfg.mode==='none')refreshHostInfo();
+   if(cfg.mode==='cloud'&&cfg.token&&!window.BenchAI?.hasCheckedOk?.())window.BenchAI?.checkServerAi?.();
    if(isActive()&&!dirty)syncNow({silent:true});
   }
  });
- window.addEventListener('online',()=>{if(isActive())syncNow({silent:true})});
+ window.addEventListener('online',()=>{
+  if(cfg.mode==='cloud'&&cfg.token&&!window.BenchAI?.hasCheckedOk?.())window.BenchAI?.checkServerAi?.();
+  if(isActive())syncNow({silent:true});
+ });
 
  function getServerInfo(){
   if(cfg.mode==='cloud'&&cfg.token)return {url:normalizeUrl(cfg.cloudUrl),token:cfg.token};
