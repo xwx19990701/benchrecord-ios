@@ -1,10 +1,12 @@
 'use strict';
-const APP_VERSION='1.6.0';
+const APP_VERSION='2.0.0';
 const APP_CHANGELOG=[
- ['v1.6.0',['极简工作台美学重构，默认收起次要详情','PC 端支持直接拖拽图片、Ctrl+V 粘贴及多图队列识别','手机端一键调用相机拍照并自动识别','左侧列表支持 ⋯ 菜单（重命名/置顶/复制/删除）与拖拽排序','修复新建空白页被自动同步切回旧记录的 Bug']],
- ['v1.5.0',['PubMed / PMC OA 高分文献 Methods 动态匹配','取消固定实验分类选择，由口述自动归纳','支持单图多瓶试剂自动拆分与 Windows 系统托盘后台']],
- ['v1.3.0',['支持邮箱 + 6 位密码直接注册与国内直连同步']]
+ ['v2.0.0',['全面升级为统一网页版 / PWA 架构（PC、iOS、Android 打开同一网址即用即更新）','接入开发者专属后台模型管理（支持 DeepSeek deepseek-chat + deepseek-flash 识图及智谱切换）','彻底重构 PubMed 检索为 100% AI 动态规划，取消固定实验类型词表限制']],
+ ['v1.7.0',['新增实验周期日程计划：口述自动提取开始日期、总天数与周期给药/检测节点','支持日历月视图（纯日期）、周视图（多实验彩色跨度条）与日视图（每日具体操作清单）']],
+ ['v1.6.0',['极简工作台美学重构，拖拽/粘贴传图、手机拍照及左侧 ⋯ 菜单排序']]
 ];
+let deferredInstallPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstallPrompt=e;});
 const $=id=>document.getElementById(id),A=window.BenchNative,fields=['title','date','expType','raw','steps','notes','samples','device','draft','lang'],labels={name:'商品名称',brand:'公司 / 品牌',cat:'货号',lot:'批号',spec:'标签规格 / 浓度',actual:'本次实际用量 / 浓度'};
 let db,r,all=[],timer,notice,ocrBusy=false,rec,dirty=false,revision=0,pubmedBusy=false,lastAutoPubmedKey='';
 const ocrQueue=[];
@@ -37,7 +39,7 @@ function sortRecords(rows){
 }
 window.sortRecords=sortRecords;
 const uid=()=> 'BR-'+Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
-const fresh=()=>({id:uid(),title:'',date:todayIso(),raw:'',steps:'',samples:'',device:'',notes:'',type:'',expType:'',items:[],lang:'zh',expSummary:null,refPaper:null,refCandidates:[],refFingerprint:'',draft:'',ok:false});
+const fresh=()=>({id:uid(),title:'',date:todayIso(),raw:'',steps:'',samples:'',device:'',notes:'',type:'',expType:'',items:[],lang:'zh',expSummary:null,refPaper:null,refCandidates:[],refFingerprint:'',schedule:null,draft:'',ok:false});
 function normalizeRecord(recObj){
  const base=fresh();
  const out=Object.assign(base,recObj||{});
@@ -51,6 +53,7 @@ function normalizeRecord(recObj){
  out.refPaper=(out.refPaper&&typeof out.refPaper==='object'&&out.refPaper.title)?out.refPaper:null;
  out.expSummary=(out.expSummary&&typeof out.expSummary==='object')?out.expSummary:null;
  out.refFingerprint=typeof out.refFingerprint==='string'?out.refFingerprint:'';
+ out.schedule=(window.BenchSchedule&&recObj?.schedule)?window.BenchSchedule.normalizeSchedule(recObj.schedule,out.date,out.title||out.expType,out.id):null;
  return out;
 }
 const item=()=>({name:'',brand:'',cat:'',lot:'',spec:'',actual:'',photo:'',ocr:'',use:false});
@@ -68,7 +71,7 @@ function mark(invalidate=true){
 async function save(){
  clearTimeout(timer);if(!r)return false;
  const ver=revision,obj=JSON.parse(JSON.stringify(r));delete obj._manualNew;if(Array.isArray(obj.items))for(const it of obj.items)delete it._status;obj.updated=Date.now();
- try{await tx('readwrite',s=>s.put(obj));all=sortRecords([obj,...all.filter(a=>a.id!==obj.id)]);list();
+ try{await tx('readwrite',s=>s.put(obj));all=sortRecords([obj,...all.filter(a=>a.id!==obj.id)]);list();if($('calendar')&&!$('calendar').hidden)renderCalendar();
  if(window.BenchSync)window.BenchSync.onLocalSave(obj.id);
  if(ver===revision&&r.id===obj.id){dirty=false;delete r._manualNew;r.updated=obj.updated;$('state').textContent=stateLabel(r)}
  return true}
@@ -288,6 +291,7 @@ function makeTile(a,allowActions=true){
  const sub=document.createElement('small');
  const parts=[a.date];
  if(a.expType)parts.push(a.expType);else if(a.type)parts.push(a.type);
+ if(a.schedule)parts.push(a.schedule.days+'天周期');
  if(a.items.length)parts.push(a.items.length+' 项试剂');
  sub.textContent=parts.join(' · ');
  main.append(titleRow,sub);
@@ -493,12 +497,109 @@ function updateDetailSummary(){
  if((r.device||'').trim()&&parts.length<3)parts.push(r.device.trim());
  el.textContent=parts.length?parts.join(' · '):'整理口述后自动展开';
 }
+function hexRgba(hex,alpha){
+ const m=String(hex||'').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+ if(!m)return 'rgba(15,118,110,'+alpha+')';
+ return 'rgba('+parseInt(m[1],16)+','+parseInt(m[2],16)+','+parseInt(m[3],16)+','+alpha+')';
+}
+function updateScheduleUi(){
+ const sched=r?.schedule||null;
+ const badge=$('schedBadge'),sumEl=$('schedSummary'),ed=$('schedEditor');
+ if(badge){
+  badge.hidden=!sched;
+  if(sched){
+   badge.textContent='📅 '+sched.days+'天周期';
+   badge.style.background=hexRgba(sched.color,0.1);
+   badge.style.color=sched.color;
+   badge.style.borderColor=hexRgba(sched.color,0.28);
+  }
+ }
+ if(sumEl){
+  sumEl.textContent=sched?(window.BenchSchedule?.summarizeSchedule(sched)||''):'未设置多日周期';
+ }
+ if(!ed||!window.BenchSchedule)return;
+ if(!sched){
+  ed.innerHTML='<div class="row"><button type="button" id="schedCreateBtn" class="softBtn smBtn">＋ 创建多日周期计划</button><span class="sub">或在口述中写“从今天开始，为期21天，每3天给药”后点「整理记录」</span></div>';
+  $('schedCreateBtn').onclick=()=>{
+   r.schedule=window.BenchSchedule.normalizeSchedule({startDate:r.date||todayIso(),days:7,label:r.title||r.expType||'周期实验',rules:[]},r.date,r.title,r.id);
+   updateScheduleUi();mark(false);
+  };
+  return;
+ }
+ const colors=window.BenchSchedule.COLORS;
+ const rules=sched.rules||[];
+ ed.innerHTML=
+  '<div class="schedGrid">'+
+   '<label>开始日期 (Day 1)<input type="date" id="schedStart" value="'+esc(sched.startDate)+'"></label>'+
+   '<label>总天数<input type="number" id="schedDays" min="2" max="365" value="'+esc(sched.days)+'"></label>'+
+   '<label>计划名称<input id="schedLabel" maxlength="48" value="'+esc(sched.label)+'" placeholder="如：小鼠肿瘤给药实验"></label>'+
+  '</div>'+
+  '<div class="colorSwatches" aria-label="计划颜色">'+
+   '<span class="sub">颜色</span>'+
+   colors.map(c=>'<button type="button" class="swatchBtn'+(c===sched.color?' on':'')+'" data-color="'+c+'" style="background:'+c+'" aria-label="'+c+'"></button>').join('')+
+  '</div>'+
+  '<div class="schedRules" id="schedRules"></div>'+
+  '<div class="row" style="margin-top:10px;flex-wrap:wrap">'+
+   '<button type="button" id="schedAddRule" class="softBtn smBtn">＋ 添加操作节点</button>'+
+   '<button type="button" id="schedOpenCal" class="ghostBtn smBtn">在日程中查看 →</button>'+
+   '<i></i>'+
+   '<button type="button" id="schedClearBtn" class="ghostDanger smBtn">清空计划</button>'+
+  '</div>';
+ const rulesEl=$('schedRules');
+ rules.forEach((ru,idx)=>{
+  const row=document.createElement('div');row.className='schedRuleRow';
+  const isEvery=ru.kind!=='days';
+  row.innerHTML=
+   '<select class="ruleKind"><option value="every"'+(isEvery?' selected':'')+'>每 N 天</option><option value="days"'+(isEvery?'':' selected')+'>指定 Day</option></select>'+
+   '<input class="ruleNum" value="'+esc(isEvery?String(ru.interval||1):(ru.days||[]).join(','))+'" placeholder="'+(isEvery?'间隔天数':'如 7,14,21')+'">'+
+   '<input class="ruleTask" value="'+esc(ru.task||'')+'" placeholder="当天操作（如：给药、称重）">'+
+   '<button type="button" class="ghostDanger smBtn ruleDel" title="删除">✕</button>';
+  row.querySelector('.ruleKind').onchange=e=>{
+   const k=e.target.value;
+   if(k==='every')rules[idx]={kind:'every',interval:Math.max(1,Number(rules[idx].interval)||3),startDay:1,endDay:sched.days,task:rules[idx].task||'操作'};
+   else rules[idx]={kind:'days',days:[1],task:rules[idx].task||'操作'};
+   mark(false);updateScheduleUi();
+  };
+  row.querySelector('.ruleNum').oninput=e=>{
+   if(rules[idx].kind==='every')rules[idx].interval=Math.max(1,Math.min(365,Math.round(Number(e.target.value)||1)));
+   else rules[idx].days=e.target.value.split(/[,，、\s]+/).map(x=>Math.round(Number(x))).filter(d=>d>=1&&d<=365);
+   if($('schedSummary'))$('schedSummary').textContent=window.BenchSchedule.summarizeSchedule(sched);
+   mark(false);
+  };
+  row.querySelector('.ruleTask').oninput=e=>{
+   rules[idx].task=e.target.value;
+   if($('schedSummary'))$('schedSummary').textContent=window.BenchSchedule.summarizeSchedule(sched);
+   mark(false);
+  };
+  row.querySelector('.ruleDel').onclick=()=>{rules.splice(idx,1);mark(false);updateScheduleUi();};
+  rulesEl.append(row);
+ });
+ $('schedStart').oninput=e=>{if(window.BenchSchedule.isIsoDate(e.target.value)){sched.startDate=e.target.value;updateScheduleMetaText();mark(false);}};
+ $('schedDays').oninput=e=>{const n=Math.max(2,Math.min(365,Math.round(Number(e.target.value)||2)));sched.days=n;for(const ru of sched.rules)if(ru.kind==='every')ru.endDay=n;updateScheduleMetaText();mark(false);};
+ $('schedLabel').oninput=e=>{sched.label=e.target.value;updateScheduleMetaText();mark(false);};
+ ed.querySelector('.colorSwatches').onclick=e=>{
+  const b=e.target.closest('.swatchBtn');if(!b)return;
+  sched.color=b.dataset.color;mark(false);updateScheduleUi();
+ };
+ $('schedAddRule').onclick=()=>{sched.rules.push({kind:'every',interval:3,startDay:1,endDay:sched.days,task:'给药'});mark(false);updateScheduleUi();};
+ $('schedClearBtn').onclick=()=>{r.schedule=null;mark(false);updateScheduleUi();};
+ $('schedOpenCal').onclick=()=>{calView='week';calDate=sched.startDate||todayIso();show('calendar');};
+}
+function updateScheduleMetaText(){
+ if(!r?.schedule)return;
+ if($('schedBadge'))$('schedBadge').textContent='📅 '+r.schedule.days+'天周期';
+ if($('schedSummary')&&window.BenchSchedule)$('schedSummary').textContent=window.BenchSchedule.summarizeSchedule(r.schedule);
+}
+if($('schedBadge'))$('schedBadge').onclick=()=>{
+ if(r?.schedule){calView='week';calDate=r.schedule.startDate||todayIso();show('calendar');}
+};
 if($('typeBadge'))$('typeBadge').onclick=()=>{show(false);if($('detailBox'))$('detailBox').open=true;$('expType')?.scrollIntoView({block:'center'});$('expType')?.focus();};
 function render(){
  for(const k of fields)if($(k))$(k).value=r[k];$('code').textContent=r.id;$('state').textContent=stateLabel(r);
- updateTypeBadge();updateDetailSummary();
- if($('detailBox'))$('detailBox').open=Boolean((r.expType||'').trim()||(r.samples||'').trim()||(r.device||'').trim()||(r.steps||'').trim()||(r.notes||'').trim());
+ updateTypeBadge();updateDetailSummary();updateScheduleUi();
+ if($('detailBox'))$('detailBox').open=Boolean((r.expType||'').trim()||(r.samples||'').trim()||(r.device||'').trim()||(r.steps||'').trim()||(r.notes||'').trim()||r.schedule);
  if($('notesBox'))$('notesBox').open=Boolean((r.notes||'').trim());
+ if($('schedBox'))$('schedBox').open=Boolean(r.schedule);
  items();list();$('ok').checked=r.ok
 }
 $('new').onclick=$('add').onclick=()=>loadRecord(undefined,{manual:true});
@@ -507,21 +608,23 @@ for(const k of fields)if($(k))$(k).oninput=()=>{r[k]=$(k).value;mark(!['draft','
 $('sample').onclick=async()=>{if(dirty||r.updated)await loadRecord();if(dirty)return;r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';render();mark();$('parse').click()};
 $('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');
- if((r.steps||r.device||r.samples||r.notes||r.expType)&&!confirm('将根据当前口述重新整理实验种类、过程、样本、仪器和备注，覆盖这几项现有编辑。继续吗？'))return;
+ if((r.steps||r.device||r.samples||r.notes||r.expType||r.schedule)&&!confirm('将根据当前口述重新整理实验种类、过程、样本、仪器、备注和周期计划，覆盖这几项现有编辑。继续吗？'))return;
  if(window.BenchAI&&window.BenchAI.isReady()){
   const btn=$('parse');btn.disabled=true;btn.textContent='AI 整理中…';
   try{
-   const res=await window.BenchAI.organize(r.raw);
+   const res=await window.BenchAI.organize(r.raw,r.date);
    r.expType=res.expType||'';r.type=res.type||'';r.samples=res.samples;r.device=res.device;r.steps=res.steps;r.notes=res.notes;
+   const aiSched=res.schedule||window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,res.title||r.title)||null;
    if(res.title&&!r.title)r.title=res.title;
-   if(!r.title)r.title=(r.expType||'实验记录')+' · '+(r.samples||r.date);
+   if(!r.title)r.title=aiSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));
+   r.schedule=aiSched;
    let added=0;
    for(const g of (res.reagents||[])){
     const dup=r.items.some(x=>(g.cat&&x.cat&&x.cat.toLowerCase()===g.cat.toLowerCase())||(g.name&&x.name&&x.name.toLowerCase()===g.name.toLowerCase()));
     if(!dup&&r.items.length<60){r.items.push(Object.assign(item(),g,{use:false}));added++;}
    }
    render();mark();
-   toast('AI 已归纳实验并整理步骤'+(added?'，自动提取 '+added+' 张候选试剂卡（请核对后勾选）':''));
+   toast('AI 已归纳实验并整理步骤'+(added?'，自动提取 '+added+' 张候选试剂卡':'')+(r.schedule?'，已写入 '+r.schedule.days+' 天周期日程':''));
    $('steps').scrollIntoView({block:'center'});
    return;
   }catch(e){
@@ -530,8 +633,11 @@ $('parse').onclick=async()=>{
    btn.disabled=false;btn.textContent='整理记录 →';
   }
  }
- Object.assign(r,parseNotes(r.raw));if(!r.title)r.title=(r.expType||'实验记录')+' · '+(r.samples||r.date);
- render();mark();toast('已按本机规则归纳并分段，请核对实验种类、否定与更正内容（配置顶部 AI 可获完整智能整理）');$('steps').scrollIntoView({block:'center'})
+ Object.assign(r,parseNotes(r.raw));
+ const parsedSched=window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,r.title)||null;
+ if(!r.title)r.title=parsedSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));
+ r.schedule=parsedSched;
+ render();mark();toast(r.schedule?('已整理记录并自动写入 '+r.schedule.days+' 天周期日程（可在「周期日程」查看）'):'已按本机规则归纳并分段，请核对实验种类、否定与更正内容（配置顶部 AI 可获完整智能整理）');$('steps').scrollIntoView({block:'center'})
 };
 function speakText(id,t){if(r.id!==id)return;if(t){r.raw+=(r.raw?'\n':'')+t;$('raw').value=r.raw;mark()}else toast('未识别到语音，可用系统键盘听写')}
 window.voiceResult=speakText;
@@ -758,12 +864,208 @@ async function runOcrOne(x){
  }catch(e){status((aiErr?'AI 识图失败（'+aiErr+'），':'')+'本机识别失败，可手动输入或重新识别。');console.error(e)}
  finally{if(w)w.terminate()}
 }
+let calView=(()=>{try{const v=localStorage.getItem('bench.ui.calView');return ['month','week','day'].includes(v)?v:'month';}catch{return 'month';}})();
+let calDate=todayIso(),currentView='entry';
 function show(v){
- $('entry').hidden=v;$('writing').hidden=!v;$('paper').classList.toggle('on',v);$('record').classList.toggle('on',!v);
- if(v){writing();runPubmedSearch(false);}
+ const mode=(v===true||v==='writing')?'writing':(v==='calendar'?'calendar':'entry');
+ currentView=mode;
+ $('entry').hidden=mode!=='entry';
+ if($('calendar'))$('calendar').hidden=mode!=='calendar';
+ $('writing').hidden=mode!=='writing';
+ $('record').classList.toggle('on',mode==='entry');
+ if($('calTab'))$('calTab').classList.toggle('on',mode==='calendar');
+ $('paper').classList.toggle('on',mode==='writing');
+ const dh=document.querySelector('.docHead');if(dh)dh.hidden=mode==='calendar';
+ document.querySelector('.canvas')?.classList.toggle('wideCanvas',mode==='calendar');
+ if(mode==='writing'){writing();runPubmedSearch(false);}
+ else if(mode==='calendar'){renderCalendar();}
 }
-$('paper').onclick=$('next').onclick=()=>{show(true);window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0)};
-$('record').onclick=()=>show(false);
+$('paper').onclick=$('next').onclick=()=>{show('writing');window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0)};
+$('record').onclick=()=>show('entry');
+if($('calTab'))$('calTab').onclick=()=>{show('calendar');window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0);};
+function getCalendarRecords(){
+ const rows=all.slice();
+ if(r&&!rows.some(x=>x.id===r.id)&&(r.schedule||r.title||r.raw||r.steps))rows.unshift(r);
+ return rows;
+}
+function shiftCalendar(dir){
+ if(!window.BenchSchedule)return;
+ if(calView==='month'){
+  const m=calDate.match(/^(\d{4})-(\d{2})/);
+  let y=m?Number(m[1]):Number(todayIso().slice(0,4)),mo=(m?Number(m[2]):Number(todayIso().slice(5,7)))+dir;
+  if(mo<1){mo=12;y--;}else if(mo>12){mo=1;y++;}
+  calDate=String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0')+'-01';
+ }else if(calView==='week'){
+  calDate=window.BenchSchedule.addDays(calDate,dir*7);
+ }else{
+  calDate=window.BenchSchedule.addDays(calDate,dir);
+ }
+ renderCalendar();
+}
+if($('calPrev'))$('calPrev').onclick=()=>shiftCalendar(-1);
+if($('calNext'))$('calNext').onclick=()=>shiftCalendar(1);
+if($('calToday'))$('calToday').onclick=()=>{calDate=todayIso();renderCalendar();};
+if($('calViewMode'))$('calViewMode').onclick=e=>{
+ const btn=e.target.closest('button[data-view]');if(!btn)return;
+ calView=btn.dataset.view;
+ try{localStorage.setItem('bench.ui.calView',calView);}catch{}
+ renderCalendar();
+};
+function renderCalendar(){
+ const body=$('calBody'),head=$('calHeading');
+ if(!body||!head||!window.BenchSchedule)return;
+ for(const btn of document.querySelectorAll('#calViewMode button'))btn.classList.toggle('on',btn.dataset.view===calView);
+ const S=window.BenchSchedule,today=todayIso(),recs=getCalendarRecords();
+
+ if(calView==='month'){
+  const ym=calDate.match(/^(\d{4})-(\d{2})/);
+  const y=ym?Number(ym[1]):Number(today.slice(0,4)),mo=ym?Number(ym[2]):Number(today.slice(5,7));
+  head.textContent=y+' 年 '+mo+' 月';
+  const grid=document.createElement('div');grid.className='calMonthGrid';
+  for(const dName of ['一','二','三','四','五','六','日']){
+   const dh=document.createElement('div');dh.className='calDow';dh.textContent=dName;grid.append(dh);
+  }
+  for(const c of S.monthGrid(y,mo)){
+   const btn=document.createElement('button');
+   btn.type='button';
+   btn.className='calMonthCell'+(c.inMonth?'':' out')+(c.iso===today?' today':'')+(c.iso===calDate?' selected':'');
+   const sp=document.createElement('span');sp.textContent=String(c.day);btn.append(sp);
+   btn.onclick=()=>{calDate=c.iso;calView='day';try{localStorage.setItem('bench.ui.calView','day');}catch{}renderCalendar();};
+   grid.append(btn);
+  }
+  body.replaceChildren(grid);
+  return;
+ }
+
+ if(calView==='week'){
+  const weekStart=S.startOfWeek(calDate),weekEnd=S.addDays(weekStart,6);
+  head.textContent=weekStart.slice(5)+' ~ '+weekEnd.slice(5);
+  const scroll=document.createElement('div');scroll.className='calWeekScroll';
+  const inner=document.createElement('div');inner.className='calWeekInner';
+  const wHead=document.createElement('div');wHead.className='calWeekHead';
+  for(let i=0;i<7;i++){
+   const iso=S.addDays(weekStart,i);
+   const btn=document.createElement('button');btn.type='button';
+   btn.className='calWeekDayBtn'+(iso===today?' today':'');
+   btn.innerHTML='<small>'+S.weekdayZh(iso)+'</small><span>'+iso.slice(5)+'</span>';
+   btn.onclick=()=>{calDate=iso;calView='day';try{localStorage.setItem('bench.ui.calView','day');}catch{}renderCalendar();};
+   wHead.append(btn);
+  }
+  const wBody=document.createElement('div');wBody.className='calWeekBody';
+  const guides=document.createElement('div');guides.className='calWeekGuides';
+  for(let i=0;i<7;i++)guides.append(document.createElement('div'));
+  const lanesWrap=document.createElement('div');lanesWrap.className='calLanes';
+  const lanes=S.buildWeekLanes(recs,weekStart);
+  if(!lanes.length){
+   const empty=document.createElement('div');empty.className='calEmpty';empty.textContent='本周暂无实验安排，可在「实验记录」口述周期或点上方日期进入日视图。';
+   lanesWrap.append(empty);
+  }else{
+   for(const lane of lanes){
+    const row=document.createElement('div');row.className='calLane';
+    for(const it of lane){
+     const bar=document.createElement('div');
+     bar.className='calBar';
+     bar.setAttribute('role','button');bar.tabIndex=0;
+     bar.style.gridColumn=it.startCol+' / span '+(it.endCol-it.startCol+1);
+     bar.style.borderLeftColor=it.color;
+     bar.style.background=hexRgba(it.color,it.isMultiDay?0.09:0.05);
+     const spanLabel=it.isMultiDay?('Day '+it.dayStartNum+(it.dayEndNum!==it.dayStartNum?('-'+it.dayEndNum):'')+'/'+it.totalDays):'单日';
+     const top=document.createElement('div');top.className='calBarTop';
+     const tSpan=document.createElement('span');tSpan.className='calBarTitle';tSpan.textContent=(it.clippedLeft?'← ':'')+it.label+(it.clippedRight?' →':'');
+     const sSpan=document.createElement('span');sSpan.className='calBarSpan';sSpan.textContent=spanLabel;
+     top.append(tSpan,sSpan);bar.append(top);
+     if(it.dayMarks.length){
+      const marks=document.createElement('div');marks.className='calBarMarks';
+      for(const mk of it.dayMarks.slice(0,5)){
+       const chip=document.createElement('button');chip.type='button';chip.className='calMarkChip';
+       chip.textContent='D'+mk.dayNum+' '+mk.tasks.join('/');
+       chip.onclick=e=>{e.stopPropagation();calDate=S.addDays(weekStart,mk.col-1);calView='day';try{localStorage.setItem('bench.ui.calView','day');}catch{}renderCalendar();};
+       marks.append(chip);
+      }
+      if(it.dayMarks.length>5){
+       const more=document.createElement('span');more.className='calMarkChip';more.textContent='+'+(it.dayMarks.length-5);marks.append(more);
+      }
+      bar.append(marks);
+     }
+     bar.onclick=()=>loadRecord(it.id);
+     bar.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')loadRecord(it.id);};
+     row.append(bar);
+    }
+    lanesWrap.append(row);
+   }
+  }
+  wBody.append(guides,lanesWrap);
+  inner.append(wHead,wBody);
+  scroll.append(inner);
+  body.replaceChildren(scroll);
+  return;
+ }
+
+ // Day View
+ head.textContent=calDate+' · '+S.weekdayZh(calDate);
+ const {scheduled,singleDay}=S.getEntriesForDate(recs,calDate);
+ const total=scheduled.length+singleDay.length;
+ const wrap=document.createElement('div');wrap.className='calDayWrap';
+ const dHead=document.createElement('div');dHead.className='calDayHead';
+ const sub=document.createElement('span');sub.className='calDaySub';
+ sub.textContent=total?('当日共 '+total+' 项实验安排'):'当日暂无已记录的实验安排';
+ const spacer=document.createElement('i');
+ const newBtn=document.createElement('button');newBtn.type='button';newBtn.className='softBtn smBtn';newBtn.textContent='＋ 在此日新建实验';
+ newBtn.onclick=async()=>{await loadRecord(undefined,{manual:true});r.date=calDate;render();};
+ dHead.append(sub,spacer,newBtn);wrap.append(dHead);
+
+ if(!total){
+  const empty=document.createElement('div');empty.className='calEmpty';empty.textContent='这一天还没有实验记录或周期安排，点右上角「＋ 在此日新建实验」即可开始。';
+  wrap.append(empty);
+ }else{
+  for(const itemEntry of scheduled){
+   const card=document.createElement('div');card.className='calDayCard';
+   card.style.borderLeftColor=itemEntry.color;
+   const cHead=document.createElement('div');cHead.className='calDayCardHead';
+   const titleEl=document.createElement('span');titleEl.className='calDayTitle';titleEl.textContent=itemEntry.label;
+   const dayBadge=document.createElement('span');dayBadge.className='calDayTag';
+   dayBadge.style.background=hexRgba(itemEntry.color,0.12);dayBadge.style.color=itemEntry.color;
+   dayBadge.textContent='Day '+itemEntry.dayNum+' / '+itemEntry.totalDays;
+   const sp=document.createElement('i');
+   const openBtn=document.createElement('button');openBtn.type='button';openBtn.className='ghostBtn smBtn';openBtn.textContent='打开记录 →';
+   openBtn.onclick=()=>loadRecord(itemEntry.id);
+   cHead.append(titleEl,dayBadge,sp,openBtn);card.append(cHead);
+   const tRow=document.createElement('div');tRow.className='calTaskRow';
+   if(itemEntry.tasks.length){
+    for(const t of itemEntry.tasks){
+     const pill=document.createElement('span');pill.className='calTaskPill';
+     pill.style.background=hexRgba(itemEntry.color,0.11);pill.style.borderColor=hexRgba(itemEntry.color,0.28);
+     pill.textContent='今日：'+t;tRow.append(pill);
+    }
+   }else{
+    const pill=document.createElement('span');pill.className='calDaySub';pill.textContent='周期观察中（当日无指定给药/检测节点）';tRow.append(pill);
+   }
+   card.append(tRow);
+   const metaLines=[itemEntry.record.expType,itemEntry.record.samples?('样本：'+itemEntry.record.samples):''].filter(Boolean);
+   if(metaLines.length){
+    const meta=document.createElement('div');meta.className='calDayMeta';meta.textContent=metaLines.join(' · ');card.append(meta);
+   }
+   wrap.append(card);
+  }
+  for(const sEntry of singleDay){
+   const card=document.createElement('div');card.className='calDayCard';
+   card.style.borderLeftColor='#52524c';
+   const cHead=document.createElement('div');cHead.className='calDayCardHead';
+   const titleEl=document.createElement('span');titleEl.className='calDayTitle';titleEl.textContent=sEntry.title;
+   const tag=document.createElement('span');tag.className='calDayTag';tag.textContent='单日实验';
+   const sp=document.createElement('i');
+   const openBtn=document.createElement('button');openBtn.type='button';openBtn.className='ghostBtn smBtn';openBtn.textContent='打开记录 →';
+   openBtn.onclick=()=>loadRecord(sEntry.id);
+   cHead.append(titleEl,tag,sp,openBtn);card.append(cHead);
+   const metaLines=[sEntry.expType,sEntry.samples?('样本：'+sEntry.samples):'',sEntry.steps?sEntry.steps.split(/\r?\n/).slice(0,2).join('；'):''].filter(Boolean);
+   if(metaLines.length){
+    const meta=document.createElement('div');meta.className='calDayMeta';meta.textContent=metaLines.join('\n');card.append(meta);
+   }
+   wrap.append(card);
+  }
+ }
+ body.replaceChildren(wrap);
+}
 function sameRef(a,b){
  if(!a||!b)return false;
  if(a.pmcid&&b.pmcid)return a.pmcid===b.pmcid;
@@ -798,7 +1100,7 @@ function writing(){
  $('refs').onchange=e=>{const idx=Number(e.target.value);if(r.refCandidates?.[idx]){r.refPaper=r.refCandidates[idx];mark();writing()}};
  const missing=[!r.samples&&'样本',!r.steps.trim()&&'过程',!r.device&&'仪器',r.items.some(x=>!x.use)&&'未核对的试剂'].filter(Boolean);
  const aiOn=window.BenchAI&&window.BenchAI.isReady();
- $('review').textContent=(missing.length?'未纳入或缺失：'+missing.join('、')+'。':'')+(aiOn?'已启用 AI 科学撰写，严禁编造未记录参数。':'当前为本机离线模板（未启用 AI 时英文模式需手动翻译），点顶部「AI」配置国内大模型可生成投稿级 Methods。')+(r.previous&&!r.draft?' 原稿已过期，重新生成后可查看旧稿。':'');
+ $('review').textContent=(missing.length?'未纳入或缺失：'+missing.join('、')+'。':'')+(aiOn?'已启用 AI 科学撰写，严禁编造未记录参数。':'当前为本机离线模板（未登录时英文模式需手动翻译），点顶部「同步」登录账号后即可直接启用 AI 撰写投稿级 Methods。')+(r.previous&&!r.draft?' 原稿已过期，重新生成后可查看旧稿。':'');
  $('ok').checked=r.ok;$('draft').value=r.draft;$('out').hidden=!r.draft;$('citation').innerText=source(r);
  if(Array.isArray(r.aiMissing)&&r.aiMissing.length&&r.draft){
   const box=document.createElement('div');box.className='missingBox';
@@ -884,9 +1186,10 @@ function download(bytes,name,type){
 }
 $('word').onclick=()=>{if(r.ok&&r.draft.trim())download(docx(exportLines(r)),r.id+'-Methods.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')};
 $('copy').onclick=async()=>{if(!r.draft.trim())return;const t=exportLines(r).join('\n\n');try{if(A)A.copy(t);else await navigator.clipboard.writeText(t);toast('已复制正文和出处')}catch{dialog('长按复制','<textarea rows="12"></textarea>');$('inside').firstChild.value=t;$('inside').firstChild.select()}};
-$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();const changelogHtml=APP_CHANGELOG.map(([v,items])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button><button id="openAiFromTools" style="flex:1">AI 模型设置</button></div><p>数据优先保存于本机；连接「同步」后可与电脑/手机双向同步。清缓存、卸载、换地址前请备份。仅试用获授权的非敏感记录。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>口述后点“整理记录”。若启用国内大模型 AI，可自动分离流程与情绪/日程并生成 SCI 级 Methods；未启用 AI 时仅作本机基础分段。</p><p>备份是未加密文件，请妥善保管。反馈时请仅提供设备、问题步骤和匿名示例。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">当前版本：v'+APP_VERSION+'（支持电脑端免跨域直连智谱/DeepSeek 及云端同步；关闭主窗口后服务常驻右下角托盘）</p><details class="pwBox"><summary>更新日志（v'+APP_VERSION+'）</summary><div class="sub" style="margin-top:6px">'+changelogHtml+'</div></details>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
+$('tools').onclick=()=>{const isWinHost=!!window.BenchSync?.isLoopbackWin?.();const canConfigAi=!!(isWinHost||window.BenchAI?.isAdmin?.());const changelogHtml=APP_CHANGELOG.map(([v,items])=>'<div style="margin:6px 0"><b>'+esc(v)+'</b><ul style="margin:4px 0 6px 18px;padding:0">'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>').join('');dialog('数据与帮助','<div class="row" style="margin-bottom:10px"><button id="openSyncFromTools" class="primary" style="flex:1">账号登录与同步</button>'+(canConfigAi?'<button id="openAiFromTools" style="flex:1">'+(isWinHost?'AI 模型设置':'开发者模型设置')+'</button>':'')+'</div>'+(deferredInstallPrompt?'<button id="installPwaBtn" class="softBtn full" style="margin-bottom:10px">安装为桌面 / 手机 App（免下载安装包）</button>':'')+'<p>登录后自动启用共享 AI 与云端双向同步。手机（iOS Safari / 安卓 Chrome 或 Edge）可将本网页“添加到桌面/主屏幕”，打开即自动使用最新版本，无需重新安装软件。</p><button id="backup" class="full">导出本机备份（含照片）</button><label>导入 JSON 备份，保留本机同编号记录<input id="import" type="file" accept=".json,application/json"></label><p>备份是未加密文件，请妥善保管。清缓存或换设备前建议先同步或导出备份。</p><p><a href="vendor/NOTICE.txt" target="_blank">开源组件说明</a></p><p class="sub">当前版本：v'+APP_VERSION+'（统一网页版 / PWA · 开发者托管 AI 与云端同步）</p><details class="pwBox"><summary>更新日志（v'+APP_VERSION+'）</summary><div class="sub" style="margin-top:6px">'+changelogHtml+'</div></details>'+(isWinHost?'<button id="quitHostBtn" class="danger full" style="margin-top:10px">退出电脑端后台服务</button>':''));
  $('openSyncFromTools').onclick=()=>{if(window.BenchSync&&typeof window.BenchSync.openModal==='function')window.BenchSync.openModal()};
- $('openAiFromTools').onclick=()=>{if(window.BenchAI&&typeof window.BenchAI.openAiModal==='function')window.BenchAI.openAiModal()};
+ if($('openAiFromTools'))$('openAiFromTools').onclick=()=>{if(window.BenchAI&&typeof window.BenchAI.openAiModal==='function')window.BenchAI.openAiModal()};
+ if($('installPwaBtn'))$('installPwaBtn').onclick=async()=>{try{await deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;}catch{}deferredInstallPrompt=null;$('installPwaBtn')?.remove();};
  if($('quitHostBtn'))$('quitHostBtn').onclick=async()=>{if(!confirm('确定要退出电脑端本机后台服务并结束右下角托盘运行吗？'))return;try{await window.BenchSync.postJson('/api/quit',{'Content-Type':'application/json'},{});}catch{}toast('电脑端后台服务已退出');$('modal').close();window.close();};
  $('backup').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-'+Date.now()+'.json','application/json')};
  $('import').onchange=async e=>{try{

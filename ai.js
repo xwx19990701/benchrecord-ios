@@ -2,14 +2,14 @@
 (function(){
  const CFG_KEY='bench.ai.cfg';
  const PRESETS={
-  zhipu:{label:'智谱 BigModel（含免费 glm-4-flash）',url:'https://open.bigmodel.cn/api/paas/v4/chat/completions',text:'glm-4-flash',vision:'glm-4v-flash'},
+  deepseek:{label:'DeepSeek（deepseek-chat + deepseek-flash 识图）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-chat',vision:'deepseek-flash'},
+  zhipu:{label:'智谱 BigModel（glm-4-flash + glm-4v-flash）',url:'https://open.bigmodel.cn/api/paas/v4/chat/completions',text:'glm-4-flash',vision:'glm-4v-flash'},
   dashscope:{label:'阿里云百炼（通义千问 Qwen）',url:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',text:'qwen-plus',vision:'qwen-vl-max'},
-  deepseek:{label:'DeepSeek（深度求索）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-chat',vision:''},
   siliconflow:{label:'硅基流动 SiliconFlow',url:'https://api.siliconflow.cn/v1/chat/completions',text:'Qwen/Qwen2.5-72B-Instruct',vision:'Qwen/Qwen2.5-VL-72B-Instruct'},
   custom:{label:'自定义 OpenAI 兼容接口',url:'',text:'',vision:''}
  };
  let cfg=loadCfg();
- let serverAi={checked:false,enabled:false,vision:false,textModel:'',visionModel:''};
+ let serverAi={checked:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
 
  function loadCfg(){
   const def={mode:'auto',preset:'zhipu',baseUrl:PRESETS.zhipu.url,apiKey:'',textModel:PRESETS.zhipu.text,visionModel:PRESETS.zhipu.vision};
@@ -148,19 +148,20 @@
 
  function isReady(){return !!activeChannel(false);}
  function isVisionReady(){return !!activeChannel(true);}
+ function isAdmin(){return !!serverAi.isAdmin;}
 
  async function checkServerAi(){
   const srv=window.BenchSync?.getServerInfo?.();
   if(!srv||typeof srv.url!=='string'||!srv.token){
-   serverAi={checked:false,enabled:false,vision:false,textModel:'',visionModel:''};
+   serverAi={checked:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
    updateAiChrome();
    return serverAi;
   }
   try{
    const res=await window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op:'status'});
-   serverAi={checked:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||''};
+   serverAi={checked:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||'',isAdmin:!!res.isAdmin};
   }catch{
-   serverAi={checked:true,enabled:false,vision:false,textModel:'',visionModel:''};
+   serverAi={checked:true,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
   }
   updateAiChrome();
   return serverAi;
@@ -170,7 +171,14 @@
   const btn=$('aiBtn');
   if(!btn)return;
   const on=!!activeChannel(false);
-  btn.textContent=on?'AI ✓':'AI';
+  const isLocalHost=!!window.BenchSync?.isLoopbackWin?.();
+  if(!isLocalHost){
+   btn.hidden=!serverAi.isAdmin;
+   btn.textContent=on?'开发者 AI':'配置 AI';
+  }else{
+   btn.hidden=false;
+   btn.textContent=on?'AI ✓':'AI';
+  }
   btn.classList.toggle('aiOn',on);
  }
 
@@ -196,12 +204,13 @@
 
   const ORGANIZE_SYS=
    '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-   'JSON 格式：{"title":"简短实验标题","expType":"根据口述与笔记自动归纳的实验种类（中文名称 + 标准英文名称，如：蛋白免疫印迹 (Western blotting)、实时荧光定量 PCR (RT-qPCR)、免疫荧光染色 (Immunofluorescence)、流式细胞术 (Flow cytometry) 等）","samples":"样本或分组，无则空串","device":"仪器或软件，无则空串","steps":["步骤1","步骤2"],"notes":"情绪感受、时间安排、待办事项或非客观步骤内容","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/稀释比","spec":"标签规格，未提及留空"}]}\n'+
+   'JSON 格式：{"title":"简短实验标题","expType":"根据口述与笔记自动归纳的实验种类（中文名称 + 标准英文名称，如：蛋白免疫印迹 (Western blotting)、实时荧光定量 PCR (RT-qPCR)、免疫荧光染色 (Immunofluorescence)、流式细胞术 (Flow cytometry) 等）","samples":"样本或分组，无则空串","device":"仪器或软件，无则空串","steps":["步骤1","步骤2"],"notes":"情绪感受、时间安排、待办事项或非客观步骤内容","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/稀释比","spec":"标签规格，未提及留空"}],"schedule":null}\n'+
    '严格规则：\n'+
    '1. steps 只保留已完成的客观实验技术步骤，按操作先后提炼为清晰书面短句，每条一步。\n'+
    '2. 任何主观情绪（如“心里有点忐忑”“手有点抖”“希望条带干净”）、口语填充词（“记录一下”“就这些”）、时钟时间节点（“下午2点”“明天9点”）以及尚未执行的明日计划必须放入 notes，绝不能放进 steps。\n'+
    '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、Marker 等，未提及的品牌或货号留空字符串，严禁编造。\n'+
-   '4. expType 完全根据口述与笔记内容自动归纳最准确的生物医学实验种类（中英文），不得预设或局限为某几种固定实验；若内容无法判断实验种类则留空字符串。';
+   '4. expType 完全根据口述与笔记内容自动归纳最准确的生物医学实验种类（中英文），不得预设或局限为某几种固定实验；若内容无法判断实验种类则留空字符串。\n'+
+   '5. 若口述中包含持续多天的周期实验计划（如“从今天开始/今天是day1，为期21天，每3天给药，第7/14/21天称重”等），请根据“记录日期”输出 schedule 对象：{"startDate":"YYYY-MM-DD","days":21,"label":"简短计划名称","rules":[{"kind":"every","interval":3,"startDay":1,"endDay":21,"task":"给药"},{"kind":"days","days":[7,14,21],"task":"称重"}]}；若只是单次实验，schedule 设为 null。';
 
   function METHODS_SYS(lang){
    return lang==='en'
@@ -217,16 +226,16 @@
   '2. 每个字段值必须是纯字符串，严禁使用嵌套对象或数组；看不清或未印出的字段留空字符串。\n'+
   '3. 忽略瓶身手写记号，重点提取印刷体品牌、商品名称、货号（CAT/Cat.No）、批号（LOT/Batch）与规格（Size/浓度）；ocr 仅保留核心标签行（勿抄录地址/网址/二维码说明），确保整体输出简洁完整。';
 
- async function organize(raw){
+ async function organize(raw,baseDate){
   const ch=activeChannel(false);
   if(!ch)throw new Error('AI 未配置');
   let data;
   if(ch==='server'){
-   data=await callServer('organize',{raw,defaultType:'WB'});
+   data=await callServer('organize',{raw,baseDate,defaultType:'WB'});
   }else{
    const reply=await callDirect([
     {role:'system',content:ORGANIZE_SYS},
-    {role:'user',content:'口述与笔记内容：\n'+raw}
+    {role:'user',content:(baseDate?'记录日期：'+baseDate+'\n':'')+'口述与笔记内容：\n'+raw}
    ]);
    data=stripJson(reply);
   }
@@ -244,6 +253,9 @@
    actual:cleanField(x?.actual),
    spec:cleanField(x?.spec)
   })).filter(x=>x.name||x.cat):[];
+  const schedObj=window.BenchSchedule
+   ?(window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)||window.BenchSchedule.parseScheduleFromText(raw,baseDate,titleRaw))
+   :null;
   return {
    title:titleRaw,
    expType,
@@ -252,7 +264,8 @@
    device:cleanField(data.device),
    steps:stepsStr,
    notes:extractLeafText(data.notes),
-   reagents
+   reagents,
+   schedule:schedObj
   };
  }
 
@@ -278,8 +291,9 @@
   return normalizeVisionResponse(data);
  }
 
- async function summarizeForPubMed(record,localHint){
-  if(activeChannel(false)!=='direct')return null;
+ async function planPubMed(record,extraKeywords,localHint){
+  const ch=activeChannel(false);
+  if(!ch)return null;
   const items=(record?.items||[]).filter(x=>x.use||x.name).map(x=>[x.name,x.brand,x.cat,x.actual].filter(Boolean).join(' '));
   const payload={
    title:record?.title||'',
@@ -288,14 +302,21 @@
    device:record?.device||'',
    steps:String(record?.steps||record?.raw||'').slice(0,2200),
    reagents:items,
+   extraKeywords:String(extraKeywords||'').trim(),
    localHint:localHint?{zh:localHint.experimentNameZh,en:localHint.experimentNameEn,terms:localHint.reagentTerms}:null
   };
+  if(ch==='server'){
+   return await Promise.race([
+    callServer('pubmed_plan',{payload}),
+    new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed summary timeout')),15000))
+   ]);
+  }
   const reply=await Promise.race([
    callDirect([
-    {role:'system',content:'你是生物医学实验归纳与 PubMed 检索词生成助手。仅输出合法 JSON：{"experimentNameZh":"中文实验名称","experimentNameEn":"Standard English Technique Name","methodAliases":["English PubMed [METHODS] phrase1","phrase2"],"reagentTerms":["concise English reagent/membrane/antibody keyword1","keyword2"],"summaryText":"一句话中文总结（含实验与主要试剂）"}。注意：methodAliases 与 reagentTerms 必须全部为简洁英文检索词（如 PVDF、non-fat milk、GAPDH、Bio-Rad、BSA），最多 8 项，严禁编造未出现的实验或试剂。'},
+    {role:'system',content:'你是生物医学顶刊文献检索策略专家。请根据任意实验记录（不限实验类型，涵盖动物模型/免疫治疗/细胞分子/组学等）输出严格 JSON：{"experimentNameZh":"中文名称","experimentNameEn":"Standard English Experiment Name","sectionKeywords":["3到6个英文Methods小节词"],"coreTerms":["4到8个极简英文检索核心词，如 anti-PD-1, PD-1, mouse, tumor"],"queries":["严谨PMC检索式","中等宽容检索式","高召回兜底检索式"],"summaryText":"一句话中文总结"}。双引号短语最多3个英文词。'},
     {role:'user',content:JSON.stringify(payload)}
-   ],{maxTokens:500}),
-   new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed summary timeout')),12000))
+   ],{maxTokens:800}),
+   new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed summary timeout')),15000))
   ]);
   return stripJson(reply);
  }
@@ -371,7 +392,78 @@
   }));
  }
 
+ async function openDevModal(){
+  dialog('开发者模型设置（全站共享）','<p class="syncStatus">正在读取开发者模型配置…</p>');
+  let cur;
+  try{
+   cur=await callServer('admin_get',{});
+  }catch(err){
+   $('inside').innerHTML='<p class="errText">'+esc(err.message||'无权访问或登录已过期')+'</p>';
+   return;
+  }
+  const curPreset=cur.preset||'zhipu';
+  const presetOpts=Object.entries(PRESETS).map(([k,v])=>'<option value="'+k+'"'+(curPreset===k?' selected':'')+'>'+esc(v.label)+'</option>').join('');
+  $('inside').innerHTML=
+   '<div class="syncCard"><p class="syncStatus" style="margin:0"><b>当前全站生效模型：</b>'+(cur.hasKey?(esc(cur.textModel)+(cur.visionModel?' · 识图：'+esc(cur.visionModel):'（未开识图）')):'尚未保存 API Key')+'</p>'+
+   '<p class="sub" style="margin:4px 0 0">仅你的开发者账号可见并可更改此设置；其余用户登录后自动共享使用你的模型额度。</p></div>'+
+   '<form id="devAiForm" style="margin-top:10px">'+
+   '<label>模型服务商<select id="devPreset">'+presetOpts+'</select></label>'+
+   '<label>开发者 API Key'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'<input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
+   '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-chat 或 glm-4-flash"></label>'+
+   '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
+   '<details class="pwBox"><summary>高级：接口地址与每用户每小时上限</summary>'+
+   '<label>Chat Completions 地址<input id="devUrl" required value="'+esc(cur.baseUrl||'')+'" placeholder="https://.../chat/completions"></label>'+
+   '<label>单账号每小时调用上限<input type="number" id="devLimit" min="1" max="2000" value="'+esc(cur.hourlyLimit||80)+'"></label>'+
+   '</details>'+
+   '<p id="devMsg" class="syncStatus"></p>'+
+   '<div class="row"><button type="button" id="devTestBtn">测试连接</button><button type="submit" id="devSaveBtn" class="primary pillBtn" style="flex:1">保存并全站生效</button></div>'+
+   '</form>';
+
+  $('devPreset').onchange=()=>{
+   const p=PRESETS[$('devPreset').value];
+   if(!p||$('devPreset').value==='custom')return;
+   $('devUrl').value=p.url;$('devText').value=p.text;$('devVision').value=p.vision;
+  };
+  const readDev=()=>({
+   preset:$('devPreset').value,
+   baseUrl:$('devUrl').value.trim(),
+   apiKey:$('devKey').value.trim(),
+   textModel:$('devText').value.trim(),
+   visionModel:$('devVision').value.trim(),
+   hourlyLimit:Number($('devLimit').value)||80
+  });
+  $('devTestBtn').onclick=async()=>{
+   const msg=$('devMsg'),btn=$('devTestBtn');
+   msg.className='syncStatus';msg.textContent='正在测试上游模型连通性…';btn.disabled=true;
+   try{
+    const res=await callServer('admin_test',readDev());
+    msg.className='okText';msg.textContent='连接测试成功（回复：'+(res.reply||'OK')+'）';
+   }catch(err){
+    msg.className='errText';msg.textContent='测试失败：'+(err.message||'请检查 Key 与接口地址');
+   }finally{btn.disabled=false;}
+  };
+  $('devAiForm').onsubmit=async e=>{
+   e.preventDefault();
+   const msg=$('devMsg'),btn=$('devSaveBtn');
+   msg.className='syncStatus';msg.textContent='正在保存全站模型配置…';btn.disabled=true;
+   try{
+    await callServer('admin_save',readDev());
+    await checkServerAi();
+    if(typeof writing==='function')writing();
+    msg.className='okText';msg.textContent='已保存并全站生效！';
+    toast('全站 AI 模型设置已更新');
+   }catch(err){
+    msg.className='errText';msg.textContent=err.message||'保存失败';
+   }finally{btn.disabled=false;}
+  };
+ }
+
  function openAiModal(){
+  if(!window.BenchSync?.isLoopbackWin?.()){
+   if(serverAi.isAdmin)return openDevModal();
+   toast('AI 模型由开发者统一托管，请点「同步」登录账号后直接使用');
+   return;
+  }
   const srv=window.BenchSync?.getServerInfo?.();
   const presetOpts=Object.entries(PRESETS).map(([k,v])=>'<option value="'+k+'"'+(cfg.preset===k?' selected':'')+'>'+esc(v.label)+'</option>').join('');
   const statusDesc=activeChannel(false)==='server'
@@ -451,5 +543,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,organize,vision,normalizeVisionResponse,summarizeForPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAdmin,organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

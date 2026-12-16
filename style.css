@@ -535,6 +535,11 @@ nav button.on {
 .canvas {
   max-width: 700px;
   margin: 0 auto;
+  transition: max-width 0.16s ease;
+}
+
+.canvas.wideCanvas {
+  max-width: 960px;
 }
 
 .docHead {
@@ -613,6 +618,18 @@ nav button.on {
   background: #f2f2ee;
   color: var(--ink);
   font-weight: 550;
+}
+
+.schedBadge {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: var(--ok-line);
+  font-weight: 550;
+}
+
+.schedBadge:hover {
+  background: #dff5f1;
+  color: var(--ok);
 }
 
 #del {
@@ -1232,6 +1249,413 @@ dialog::backdrop {
   box-shadow: 0 0 0 3px rgba(24, 24, 23, 0.08);
 }
 
+/* Inline Schedule Editor & Calendar Views */
+.schedEditor {
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.schedGrid {
+  display: grid;
+  grid-template-columns: 1fr 90px 1.4fr;
+  gap: 10px;
+  align-items: end;
+}
+
+.schedGrid input {
+  margin: 4px 0 0;
+  background: #ffffff;
+}
+
+.colorSwatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 8px;
+  flex-wrap: wrap;
+}
+
+.swatchBtn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.swatchBtn.on {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px var(--ink);
+}
+
+.schedRules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.schedRuleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.schedRuleRow select, .schedRuleRow input {
+  margin: 0;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  background: #ffffff;
+}
+
+.schedRuleRow .ruleKind { width: 96px; flex-shrink: 0; }
+.schedRuleRow .ruleNum { width: 92px; flex-shrink: 0; }
+.schedRuleRow .ruleTask { flex: 1; min-width: 120px; }
+
+.calToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+
+.calNavGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.calHeading {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0 0 0 8px;
+  letter-spacing: -0.3px;
+}
+
+.calViewMode {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--bg-subtle);
+  padding: 3px;
+  border-radius: 9px;
+}
+
+.calViewMode button {
+  border: 0;
+  border-radius: 7px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.calViewMode button:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.calViewMode button.on {
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Month View: Pure Minimal Date Grid */
+.calMonthGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calDow {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+  padding: 4px 0 8px;
+}
+
+.calMonthCell {
+  height: 68px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.calMonthCell:hover {
+  background: var(--bg-subtle);
+  border-color: var(--line-strong);
+}
+
+.calMonthCell.out {
+  color: #c8c8c0;
+  background: #fcfcfb;
+}
+
+.calMonthCell.selected {
+  background: #f0f0ec;
+  border-color: var(--ink-2);
+  font-weight: 600;
+}
+
+.calMonthCell.today span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #ffffff;
+  font-weight: 650;
+}
+
+/* Week View: Overlapping Color Span Lanes */
+.calWeekScroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.calWeekInner {
+  min-width: 680px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.calWeekHead {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  background: #fbfbfa;
+}
+
+.calWeekDayBtn {
+  border: 0;
+  border-right: 1px solid #f2f2ee;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.calWeekDayBtn:last-child { border-right: 0; }
+.calWeekDayBtn:hover { background: var(--bg-subtle); }
+
+.calWeekDayBtn small {
+  font-size: 11px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.calWeekDayBtn span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.calWeekDayBtn.today span {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.calWeekBody {
+  position: relative;
+  padding: 12px 0 16px;
+  min-height: 180px;
+}
+
+.calWeekGuides {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  pointer-events: none;
+}
+
+.calWeekGuides > div {
+  border-right: 1px solid #f3f3ef;
+}
+
+.calWeekGuides > div:last-child {
+  border-right: 0;
+}
+
+.calLanes {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calLane {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0 4px;
+  padding: 0 4px;
+  align-items: stretch;
+}
+
+.calBar {
+  border: 1px solid rgba(24, 24, 23, 0.1);
+  border-left-width: 3.5px;
+  border-radius: 9px;
+  padding: 7px 10px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  white-space: normal;
+  transition: transform 0.1s ease, box-shadow 0.14s ease;
+}
+
+.calBar:hover {
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+}
+
+.calBarTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.calBarTitle {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calBarSpan {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--ink-2);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.calBarMarks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.calMarkChip {
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(24, 24, 23, 0.1);
+  color: var(--ink);
+}
+
+.calEmpty {
+  text-align: center;
+  padding: 46px 16px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* Day View: Detailed Daily Agenda Cards */
+.calDayHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.calDaySub {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.calDayCard {
+  border: 1px solid var(--line);
+  border-left-width: 3.5px;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+}
+
+.calDayCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calDayTitle {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.calDayTag {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.calTaskRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.calTaskPill {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: var(--ink);
+  border: 1px solid rgba(24, 24, 23, 0.12);
+}
+
+.calDayMeta {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
 #toast {
   position: fixed;
   bottom: 32px;
@@ -1277,10 +1701,11 @@ dialog::backdrop {
   .topActions { margin-left: auto; gap: 2px; }
   .topActions button { padding: 0 7px; font-size: 12.5px; height: 28px; }
   nav { order: 3; width: 100%; gap: 0; }
-  nav button { flex: 1; padding: 8px 8px; font-size: 13.5px; }
+  nav button { flex: 1; padding: 8px 4px; font-size: 12.5px; }
   .canvasWrap { padding: 14px 14px 48px; overflow: visible; }
   #title { font-size: 22px; }
-  .propGrid, .grid, .card .grid { grid-template-columns: 1fr; gap: 4px; }
+  .propGrid, .grid, .card .grid, .schedGrid { grid-template-columns: 1fr; gap: 4px; }
+  .calMonthCell { height: 48px; font-size: 13px; }
   .refSearchBar { flex-wrap: wrap; }
   .refSearchBar input { width: 100%; flex: 1 1 100%; }
   .actionRow { flex-wrap: wrap; }

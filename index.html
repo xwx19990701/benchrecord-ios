@@ -41,6 +41,7 @@
    </div>
    <nav aria-label="视图切换">
     <button id="record" class="on">实验记录</button>
+    <button id="calTab">周期日程</button>
     <button id="paper">Methods 与来源</button>
    </nav>
    <i></i>
@@ -63,6 +64,7 @@
      <div class="metaBar">
       <input id="date" type="date" aria-label="记录日期">
       <button type="button" id="typeBadge" class="typeBadge" title="点击微调实验种类">自动归纳实验类型</button>
+      <button type="button" id="schedBadge" class="typeBadge schedBadge" hidden title="查看或编辑实验周期计划"></button>
       <i></i>
       <button type="button" id="del" class="ghostDanger smBtn">删除</button>
      </div>
@@ -97,6 +99,10 @@
        <details id="notesBox" class="subDisclosure">
         <summary>结果与备注 <span class="fieldTip">不写入 Methods</span></summary>
         <textarea id="notes" rows="2" placeholder="实验现象、时间节点或下次注意事项"></textarea>
+       </details>
+       <details id="schedBox" class="subDisclosure">
+        <summary>周期计划 <span id="schedSummary" class="fieldTip">未设置多日周期</span></summary>
+        <div id="schedEditor" class="schedEditor"></div>
        </details>
       </div>
      </details>
@@ -157,6 +163,23 @@
       </div>
      </section>
     </div>
+
+    <div id="calendar" hidden>
+     <div class="calToolbar">
+      <div class="calNavGroup">
+       <button type="button" id="calPrev" class="ghostBtn smBtn" aria-label="上一周期">‹</button>
+       <button type="button" id="calToday" class="ghostBtn smBtn">今天</button>
+       <button type="button" id="calNext" class="ghostBtn smBtn" aria-label="下一周期">›</button>
+       <h2 id="calHeading" class="calHeading"></h2>
+      </div>
+      <div class="calViewMode" id="calViewMode" role="tablist" aria-label="日历视图">
+       <button type="button" data-view="month">月视图</button>
+       <button type="button" data-view="week">周视图</button>
+       <button type="button" data-view="day">日视图</button>
+      </div>
+     </div>
+     <div id="calBody"></div>
+    </div>
    </section>
   </div>
  </div>
@@ -172,6 +195,6 @@
 <dialog id="modal"><div class="row modalHead"><h2 id="caption"></h2><i></i><button id="close" class="ghostBtn smBtn">关闭</button></div><div id="inside"></div></dialog>
 <div role="alert" hidden id="toast"></div>
 <script src="vendor/fflate.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/tesseract.min.js"></script>
-<script src="model.js"></script><script src="pubmed.js"></script><script src="app.js"></script><script src="sync.js"></script><script src="ai.js"></script>
+<script src="model.js"></script><script src="schedule.js"></script><script src="pubmed.js"></script><script src="app.js"></script><script src="sync.js"></script><script src="ai.js"></script>
 </body>
 </html>

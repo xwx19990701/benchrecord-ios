@@ -160,6 +160,7 @@
   if(doc.refPaper&&typeof doc.refPaper==='object')out.refPaper=doc.refPaper;
   if(Array.isArray(doc.refCandidates))out.refCandidates=doc.refCandidates;
   if(typeof doc.refFingerprint==='string')out.refFingerprint=doc.refFingerprint;
+  if(doc.schedule&&typeof doc.schedule==='object')out.schedule=doc.schedule;
   return out;
  }
 
@@ -301,11 +302,12 @@
      render();
     }else if(currentId&&r.updated&&(!found||found.updated!==r.updated)){
      r=found?JSON.parse(JSON.stringify(found)):(all[0]?JSON.parse(JSON.stringify(all[0])):fresh());
-     const onWriting=!$('writing').hidden;
+     const prevView=!$('calendar')?.hidden?'calendar':(!$('writing').hidden?'writing':'entry');
      render();
-     show(onWriting&&r.id===currentId);
+     show(prevView==='calendar'?'calendar':(prevView==='writing'&&r.id===currentId));
     }else{
      list();
+     if($('calendar')&&!$('calendar').hidden&&typeof renderCalendar==='function')renderCalendar();
     }
    }else{
     list();
@@ -406,12 +408,12 @@
  }
 
  function renderSyncModal(){
-  const html=
-   '<div class="tabs"><button id="tabCloud" type="button" class="'+(modalTab==='cloud'?'tabOn':'')+'">云端同步</button><button id="tabLan" type="button" class="'+(modalTab==='lan'?'tabOn':'')+'">局域网同步</button></div>'+
-   '<div id="syncBody"></div>';
-  dialog('手机 · 电脑多端同步',html);
-  $('tabCloud').onclick=()=>{modalTab='cloud';renderSyncModal()};
-  $('tabLan').onclick=()=>{modalTab='lan';renderSyncModal()};
+  const isHttpsWeb=!A&&location.protocol==='https:';
+  if(isHttpsWeb)modalTab='cloud';
+  const html=(isHttpsWeb?'':'<div class="tabs"><button id="tabCloud" type="button" class="'+(modalTab==='cloud'?'tabOn':'')+'">云端同步</button><button id="tabLan" type="button" class="'+(modalTab==='lan'?'tabOn':'')+'">局域网同步</button></div>')+'<div id="syncBody"></div>';
+  dialog(isHttpsWeb?'账号登录与云端同步':'手机 · 电脑多端同步',html);
+  if($('tabCloud'))$('tabCloud').onclick=()=>{modalTab='cloud';renderSyncModal()};
+  if($('tabLan'))$('tabLan').onclick=()=>{modalTab='lan';renderSyncModal()};
   const body=$('syncBody');
 
   if(modalTab==='cloud'){
@@ -430,7 +432,7 @@
     $('cloudSyncBtn').onclick=async()=>{await syncNow({silent:false});if($('modal').open)renderSyncModal()};
     $('cloudLogoutBtn').onclick=async()=>{
      try{await remoteCall('logout')}catch{}
-     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();window.BenchAI?.checkServerAi?.();renderSyncModal();
+     cfg.mode='none';cfg.token='';lastError='';saveCfg();updateChrome();await window.BenchAI?.checkServerAi?.();renderSyncModal();
     };
     $('syncPwForm').onsubmit=async e=>{
      e.preventDefault();
@@ -452,7 +454,7 @@
    }
    const isReg=cloudAuthMode==='register';
    body.innerHTML=
-    '<p class="sub">Windows、Android 与 iOS（GitHub Pages 桌面版）使用同一邮箱和至少 6 位独立密码即可跨网络同步，无需邮箱验证码。</p>'+
+    '<p class="sub">在电脑浏览器、Android、iOS 打开同一网址并用同一邮箱和至少 6 位密码登录，即可自动跨端同步记录并直接使用共享 AI。</p>'+
     '<form id="cloudAuthForm" style="margin-top:10px">'+
     '<label>邮箱账号<input type="email" id="cEmail" required maxlength="254" autocomplete="username" value="'+esc(cfg.email)+'" placeholder="name@university.edu"></label>'+
     '<label>密码（至少 6 位）<input type="password" id="cPass" required minlength="6" maxlength="128" autocomplete="'+(isReg?'new-password':'current-password')+'" placeholder="请输入至少 6 位独立密码"></label>'+
@@ -477,7 +479,7 @@
     try{
      const res=await postJson(url+'/api/bench',{'Content-Type':'application/json'},{op:cloudAuthMode,email:addr,proof:await proof(addr,pw)});
      cfg.mode='cloud';cfg.cloudUrl=url;cfg.email=res.email||addr;cfg.token=res.token;lastError='';saveCfg();
-     window.BenchAI?.checkServerAi?.();
+     await window.BenchAI?.checkServerAi?.();
      await syncNow({silent:false});
      if($('modal').open)renderSyncModal();
     }catch(err){

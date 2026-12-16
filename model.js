@@ -6,16 +6,7 @@ function inferExperimentType(text){
   [/共聚焦|confocal/i,'共聚焦显微成像 (Confocal microscopy)','CF'],
   [/免疫荧光|\bIF\b|immunofluorescence/i,'免疫荧光染色 (Immunofluorescence)','IF'],
   [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,'蛋白免疫印迹 (Western blotting)','WB'],
-  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR/i,'实时荧光定量 PCR (RT-qPCR)','OTHER'],
-  [/\bELISA\b|酶联免疫吸附/i,'酶联免疫吸附测定 (ELISA)','OTHER'],
-  [/流式细胞|\bFACS\b|flow\s*cytometr/i,'流式细胞术 (Flow cytometry)','OTHER'],
-  [/免疫共沉淀|\bCo-?IP\b|co-?immunoprecipitation|immunoprecipitation/i,'免疫共沉淀 (Co-IP)','OTHER'],
-  [/免疫组化|\bIHC\b|immunohistochemistry/i,'免疫组织化学 (IHC)','OTHER'],
-  [/染色质免疫沉淀|\bChIP\b|chromatin immunoprecipitation/i,'染色质免疫沉淀 (ChIP)','OTHER'],
-  [/\bCCK-?8\b|\bMTT\b|细胞活力|细胞增殖/i,'细胞活力检测 (CCK-8/MTT)','OTHER'],
-  [/\bTranswell\b|划痕|侵袭实验|迁移实验/i,'细胞迁移与侵袭实验 (Transwell)','OTHER'],
-  [/\bRNA-?seq\b|转录组测序|转录组/i,'转录组测序 (RNA-seq)','OTHER'],
-  [/\bPCR\b|琼脂糖/i,'PCR 扩增与凝胶电泳 (PCR)','OTHER']
+  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR/i,'实时荧光定量 PCR (RT-qPCR)','OTHER']
  ];
  for(const [re,expType,legacyType] of rules)if(re.test(s))return {expType,legacyType};
  return {expType:'',legacyType:''};
@@ -98,7 +89,7 @@ function xml(s){return s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replaceAll(
 function exportLines(r){
  const tp=techNamePair(r);
  const refExcerpt=r.refPaper?.excerpt?'参考原文片段摘录：\n'+String(r.refPaper.excerpt).slice(0,1200):'';
- return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord v1.6.0  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
+ return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord v2.0.0  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
 }
 function docx(lines){
  const data={},put=(k,v)=>data[k]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+v);

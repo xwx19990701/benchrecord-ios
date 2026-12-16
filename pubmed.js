@@ -5,35 +5,22 @@
 
  const TIER1_SET=new Set(['nature','science','cell']);
  const TIER2_SET=new Set([
-  'nat med','nature medicine',
-  'nat biotechnol','nature biotechnology',
-  'nat cell biol','nature cell biology',
-  'nat methods','nature methods',
-  'nat immunol','nature immunology',
-  'nat neurosci','nature neuroscience',
-  'nat genet','nature genetics',
-  'nat struct mol biol','nature structural & molecular biology',
-  'nat metab','nature metabolism',
-  'nat cancer','nature cancer',
-  'nat chem biol','nature chemical biology',
-  'nat microbiol','nature microbiology',
-  'nat biomed eng','nature biomedical engineering',
-  'nat protoc','nature protocols',
-  'mol cell','molecular cell',
-  'immunity','cancer cell',
-  'cell metab','cell metabolism',
-  'cell stem cell','dev cell','developmental cell','neuron',
-  'sci transl med','science translational medicine',
-  'sci immunol','science immunology',
+  'nat med','nature medicine','nat biotechnol','nature biotechnology',
+  'nat cell biol','nature cell biology','nat methods','nature methods',
+  'nat immunol','nature immunology','nat neurosci','nature neuroscience',
+  'nat genet','nature genetics','nat struct mol biol','nature structural & molecular biology',
+  'nat metab','nature metabolism','nat cancer','nature cancer',
+  'nat chem biol','nature chemical biology','nat microbiol','nature microbiology',
+  'nat biomed eng','nature biomedical engineering','nat protoc','nature protocols',
+  'mol cell','molecular cell','immunity','cancer cell',
+  'cell metab','cell metabolism','cell stem cell','dev cell','developmental cell','neuron',
+  'sci transl med','science translational medicine','sci immunol','science immunology',
   'n engl j med','new england journal of medicine','lancet','jama'
  ]);
  const TIER3_SET=new Set([
-  'nat commun','nature communications',
-  'sci adv','science advances',
-  'proc natl acad sci u s a','pnas',
-  'cell rep','cell reports',
-  'embo j','genes dev','nucleic acids res',
-  'j clin invest','j exp med','genome res',
+  'nat commun','nature communications','sci adv','science advances',
+  'proc natl acad sci u s a','pnas','cell rep','cell reports',
+  'embo j','genes dev','nucleic acids res','j clin invest','j exp med','genome res',
   'elife','plos biol','autophagy','hepatology','gastroenterology',
   'circulation','blood','adv sci','signal transduct target ther','cell death differ'
  ]);
@@ -41,87 +28,30 @@
  const TIER1_QUERY='("Nature"[Journal] OR "Science"[Journal] OR "Cell"[Journal])';
  const TIER2_3_QUERY='("Nat Commun"[Journal] OR "Sci Adv"[Journal] OR "Nat Cell Biol"[Journal] OR "Nat Methods"[Journal] OR "Nat Med"[Journal] OR "Nat Biotechnol"[Journal] OR "Mol Cell"[Journal] OR "Immunity"[Journal] OR "Cell Rep"[Journal] OR "Proc Natl Acad Sci U S A"[Journal] OR "EMBO J"[Journal] OR "Nucleic Acids Res"[Journal] OR "J Clin Invest"[Journal] OR "J Exp Med"[Journal] OR "eLife"[Journal])';
 
- const TECH_DEFS=[
-  {key:'CF',zh:'共聚焦显微成像 (Confocal microscopy)',en:'Confocal microscopy',
-   re:/共聚焦|confocal/i,
-   aliases:['confocal microscopy','confocal','immunofluorescence']},
-  {key:'IF',zh:'免疫荧光染色 (Immunofluorescence)',en:'Immunofluorescence staining',
-   re:/免疫荧光|\bIF\b|immunofluorescence/i,
-   aliases:['immunofluorescence','immunofluorescence staining','immunostaining']},
-  {key:'WB',zh:'蛋白免疫印迹 (Western blotting)',en:'Western blotting',
-   re:/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,
-   aliases:['Western blot','Western blotting','immunoblotting','immunoblot','SDS-PAGE']},
-  {key:'QPCR',zh:'实时荧光定量 PCR (RT-qPCR)',en:'RT-qPCR',
-   re:/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR/i,
-   aliases:['RT-qPCR','qPCR','quantitative PCR','real-time PCR']},
-  {key:'ELISA',zh:'酶联免疫吸附测定 (ELISA)',en:'ELISA',
-   re:/\bELISA\b|酶联免疫吸附/i,
-   aliases:['ELISA','enzyme-linked immunosorbent assay']},
-  {key:'FACS',zh:'流式细胞术 (Flow cytometry)',en:'Flow cytometry',
-   re:/流式细胞|\bFACS\b|flow\s*cytometr/i,
-   aliases:['flow cytometry','FACS']},
-  {key:'COIP',zh:'免疫共沉淀 (Co-IP)',en:'Co-immunoprecipitation',
-   re:/免疫共沉淀|\bCo-?IP\b|co-?immunoprecipitation|immunoprecipitation/i,
-   aliases:['immunoprecipitation','co-immunoprecipitation','Co-IP']},
-  {key:'IHC',zh:'免疫组织化学 (IHC)',en:'Immunohistochemistry',
-   re:/免疫组化|\bIHC\b|immunohistochemistry/i,
-   aliases:['immunohistochemistry','IHC']},
-  {key:'CHIP',zh:'染色质免疫沉淀 (ChIP)',en:'Chromatin immunoprecipitation',
-   re:/染色质免疫沉淀|\bChIP\b|chromatin immunoprecipitation/i,
-   aliases:['chromatin immunoprecipitation','ChIP']},
-  {key:'CCK8',zh:'细胞活力检测 (CCK-8/MTT)',en:'Cell viability assay',
-   re:/\bCCK-?8\b|\bMTT\b|细胞活力|细胞增殖|cell viability/i,
-   aliases:['CCK-8','MTT assay','cell viability']},
-  {key:'TRANSWELL',zh:'细胞迁移与侵袭实验 (Transwell)',en:'Transwell migration and invasion assay',
-   re:/\bTranswell\b|划痕|侵袭实验|迁移实验|migration|invasion/i,
-   aliases:['Transwell','migration assay','invasion assay']},
-  {key:'RNASEQ',zh:'转录组测序 (RNA-seq)',en:'RNA sequencing',
-   re:/\bRNA-?seq\b|转录组测序|转录组/i,
-   aliases:['RNA-seq','RNA sequencing','transcriptome']},
-  {key:'CRISPR',zh:'基因编辑 (CRISPR-Cas9)',en:'CRISPR-Cas9 genome editing',
-   re:/\bCRISPR\b|\bCas9\b|\bsgRNA\b/i,
-   aliases:['CRISPR','CRISPR-Cas9']},
-  {key:'PCR',zh:'PCR 扩增与凝胶电泳 (PCR)',en:'PCR amplification',
-   re:/\bPCR\b|琼脂糖/i,
-   aliases:['PCR','polymerase chain reaction']}
+ // Minimal domain-neutral offline translation helper ONLY used as fallback when AI is offline
+ const OFFLINE_ZH_GLOSSARY=[
+  [/\bPD-?1\b/i,['anti-PD-1','PD-1']],
+  [/\bPD-?L1\b/i,['anti-PD-L1','PD-L1']],
+  [/\bCTLA-?4\b/i,['anti-CTLA-4','CTLA-4']],
+  [/小鼠|裸鼠/i,['mice','mouse']],
+  [/肿瘤|荷瘤|瘤体/i,['tumor']],
+  [/腹腔注射|腹腔给药/i,['intraperitoneal','i.p.']],
+  [/皮下注射|皮下接种/i,['subcutaneous']],
+  [/尾静脉/i,['intravenous','i.v.']],
+  [/给药|治疗|注射/i,['treated','administered']],
+  [/共聚焦|confocal/i,['confocal microscopy']],
+  [/免疫荧光|\bIF\b|immunofluorescence/i,['immunofluorescence']],
+  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|\bPVDF\b/i,['Western blotting','immunoblotting']],
+  [/\bRT-?qPCR\b|\bqPCR\b|荧光定量/i,['RT-qPCR','qPCR']],
+  [/流式|\bFACS\b|flow\s*cytometr/i,['flow cytometry']],
+  [/免疫组化|\bIHC\b/i,['immunohistochemistry']],
+  [/免疫共沉淀|\bCo-?IP\b/i,['immunoprecipitation']],
+  [/单细胞|single[- ]?cell/i,['single-cell RNA']],
+  [/测序|\bRNA-?seq\b/i,['RNA sequencing']],
+  [/抗体|antibody/i,['antibody']]
  ];
 
- const REAGENT_MAP=[
-  [/PVDF/i,'PVDF',['PVDF','polyvinylidene difluoride','polyvinylidene fluoride']],
-  [/硝酸纤维素|NC膜|\bnitrocellulose\b/i,'nitrocellulose',['nitrocellulose']],
-  [/脱脂奶粉|脱脂乳|skim\s*milk|non-?fat\s*milk/i,'non-fat milk',['non-fat milk','nonfat milk','skim milk','dried milk']],
-  [/\bBSA\b|牛血清白蛋白/i,'BSA',['BSA','bovine serum albumin']],
-  [/\bTBST\b/i,'TBST',['TBST','TBS-T','Tris-buffered saline']],
-  [/\bPBST\b/i,'PBST',['PBST','PBS-T']],
-  [/\bECL\b|化学发光|发光液/i,'ECL',['ECL','chemiluminescence','chemiluminescent']],
-  [/\bHRP\b|辣根过氧化物酶/i,'HRP',['HRP','horseradish peroxidase']],
-  [/Bio-?Rad/i,'Bio-Rad',['Bio-Rad']],
-  [/Cell Signaling|\bCST\b/i,'Cell Signaling',['Cell Signaling','Cell Signaling Technology']],
-  [/Abcam/i,'Abcam',['Abcam']],
-  [/Proteintech/i,'Proteintech',['Proteintech']],
-  [/Thermo\s*Fisher|Invitrogen/i,'Thermo Fisher',['Thermo Fisher','Invitrogen']],
-  [/Sigma[- ]Aldrich|\bSigma\b/i,'Sigma-Aldrich',['Sigma-Aldrich','Sigma']],
-  [/Millipore/i,'Millipore',['Millipore']],
-  [/Beyotime|碧云天/i,'Beyotime',['Beyotime']],
-  [/\bGAPDH\b/i,'GAPDH',['GAPDH']],
-  [/β-?Actin|beta-?actin/i,'beta-actin',['beta-actin','β-actin','ACTB']],
-  [/α-?Tubulin|alpha-?tubulin/i,'alpha-tubulin',['alpha-tubulin','α-tubulin','tubulin']],
-  [/\bRIPA\b|裂解液/i,'RIPA',['RIPA','lysis buffer']],
-  [/\bBCA\b|蛋白定量/i,'BCA',['BCA','protein assay']],
-  [/\bAPS\b|过硫酸铵/i,'APS',['APS','ammonium persulfate']],
-  [/\bTEMED\b/i,'TEMED',['TEMED']],
-  [/异丙醇|\bisopropanol\b/i,'isopropanol',['isopropanol']],
-  [/甲醇|\bmethanol\b/i,'methanol',['methanol']],
-  [/多聚甲醛|\bPFA\b|paraformaldehyde/i,'paraformaldehyde',['paraformaldehyde','PFA']],
-  [/Triton/i,'Triton X-100',['Triton X-100','Triton']],
-  [/\bDAPI\b/i,'DAPI',['DAPI']],
-  [/SDS-?PAGE|分离胶|浓缩胶/i,'SDS-PAGE',['SDS-PAGE','polyacrylamide gel','resolving gel','stacking gel']],
-  [/湿转|wet transfer/i,'wet transfer',['wet transfer','transferred','transfer buffer']],
-  [/山羊抗兔|羊抗兔|goat anti-rabbit/i,'goat anti-rabbit',['goat anti-rabbit']],
-  [/山羊抗鼠|羊抗鼠|goat anti-mouse/i,'goat anti-mouse',['goat anti-mouse']]
- ];
-
- const STOPWORDS=new Set(['with','from','that','this','were','was','are','and','for','the','using','used','into','buffer','solution','sample','samples','method','methods','min','hour','hours','page','sds','rab','mab','igg','lot','cat','win','bio','rad','cell','cells','imager']);
+ const STOPWORDS=new Set(['with','from','that','this','were','was','are','and','for','the','using','used','into','buffer','solution','sample','samples','method','methods','min','hour','hours','days','day','week','weeks','study','studies','experiment','experiments','experimental','procedure','procedures','protocol','performed','followed','lot','cat','win','rab','mab','igg','cell','cells','ctrl','treat']);
 
  let lastNcbiCallAt=0;
 
@@ -139,7 +69,7 @@
  }
 
  function addUnique(arr,val){
-  const v=String(val||'').trim();
+  const v=String(val||'').replace(/\s+/g,' ').trim();
   if(!v)return;
   if(!arr.some(x=>x.toLowerCase()===v.toLowerCase()))arr.push(v);
  }
@@ -148,24 +78,19 @@
   return String(str||'').split(/[,;，；\n]+/).map(x=>x.trim()).filter(Boolean);
  }
 
- function detectTechnique(record,fullText){
-  const expStr=String(record?.expType||'').trim();
-  if(expStr){
-   const byExp=TECH_DEFS.find(t=>t.re.test(expStr));
-   if(byExp)return byExp;
-   const enCand=(expStr.match(/\(([A-Za-z][^)]+)\)/)||[])[1]||(expStr.match(/[A-Za-z][A-Za-z0-9\s\-/]{2,40}/)||[])[0];
-   if(enCand){
-    const cleanEn=enCand.trim();
-    return {key:'CUSTOM',zh:expStr,en:cleanEn,aliases:[cleanEn]};
-   }
+ function expandBioVariants(term){
+  const raw=String(term||'').trim();
+  if(!raw)return [];
+  const out=[raw];
+  const m=raw.match(/^(?:anti[- ]?)?([A-Za-z]{2,})-?(\d+[A-Za-z]*)$/i);
+  if(m){
+   const base=m[1]+'-'+m[2];
+   addUnique(out,base);
+   addUnique(out,'anti-'+base);
+   addUnique(out,m[1]+m[2]);
   }
-  const matched=TECH_DEFS.find(t=>t.re.test(fullText));
-  if(matched)return matched;
-  if(record?.type){
-   const legacy=TECH_DEFS.find(t=>t.key===record.type);
-   if(legacy)return legacy;
-  }
-  return {key:'OTHER',zh:expStr||record?.title||'实验操作',en:'Experimental procedure',aliases:['experimental procedures','protocol']};
+  if(/^anti[- ]+/i.test(raw))addUnique(out,raw.replace(/^anti[- ]+/i,''));
+  return out;
  }
 
  function summarizeLocal(record,extraKeywords){
@@ -173,36 +98,54 @@
   const activeItems=items.some(x=>x.use)?items.filter(x=>x.use):items;
   const itemText=activeItems.map(x=>[x.name,x.brand,x.cat,x.actual,x.spec].filter(Boolean).join(' ')).join('\n');
   const fullText=[record?.expType,record?.title,record?.steps,record?.raw,record?.samples,record?.device,itemText,extraKeywords].filter(Boolean).join('\n');
-  const tech=detectTechnique(record,fullText);
+
+  const expStr=String(record?.expType||'').trim();
+  const enMatch=(expStr.match(/\(([A-Za-z][^)]+)\)/)||[])[1]||(expStr.match(/[A-Za-z][A-Za-z0-9\s\-/]{2,45}/)||[])[0]||'';
+  const methodAliases=[];
+  if(enMatch)addUnique(methodAliases,enMatch.trim());
+
   const reagentTerms=[];
   const extraList=splitExtraKeywords(extraKeywords);
-  for(const ex of extraList)if(!/[\u3400-\u9fff]/.test(ex))addUnique(reagentTerms,ex);
+  for(const ex of extraList)if(!/[\u3400-\u9fff]/.test(ex))for(const v of expandBioVariants(ex))addUnique(reagentTerms,v);
 
-  for(const [re,canon] of REAGENT_MAP){
-   if(re.test(fullText))addUnique(reagentTerms,canon);
-  }
   for(const it of activeItems){
-   if(it.brand)addUnique(reagentTerms,it.brand);
+   if(it.brand&&!/[\u3400-\u9fff]/.test(it.brand))addUnique(reagentTerms,it.brand);
    if(it.cat&&/^[A-Za-z0-9-]{3,18}$/.test(it.cat.trim()))addUnique(reagentTerms,it.cat.trim());
    if(it.name){
-    const enTokens=it.name.match(/\b[A-Za-z][A-Za-z0-9-]{2,20}\b/g)||[];
-    for(const tok of enTokens){
-     if(!STOPWORDS.has(tok.toLowerCase()))addUnique(reagentTerms,tok);
-    }
+    const toks=it.name.match(/\b[A-Za-z][A-Za-z0-9-]{2,20}\b/g)||[];
+    for(const tok of toks)if(!STOPWORDS.has(tok.toLowerCase()))for(const v of expandBioVariants(tok))addUnique(reagentTerms,v);
    }
   }
-  const textTokens=fullText.match(/\b[A-Z][A-Za-z0-9-]{2,15}\b/g)||[];
-  for(const tok of textTokens){
-   if(!STOPWORDS.has(tok.toLowerCase())&&!/^(WB|IF|CF|OTHER|BR)$/i.test(tok))addUnique(reagentTerms,tok);
+
+  for(const [re,words] of OFFLINE_ZH_GLOSSARY){
+   if(re.test(fullText)){
+    for(const w of words)addUnique(reagentTerms,w);
+   }
   }
-  const summaryText='识别实验：'+tech.zh+'；核心试剂/条件：'+(reagentTerms.length?reagentTerms.slice(0,8).join('、'):'（暂未提取到特定英文试剂词，将按实验方法检索）');
-  const webTerm='("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal] OR "Nat Commun"[Journal] OR "Sci Adv"[Journal]) AND ('+tech.aliases.slice(0,2).map(a=>'"'+a+'"').join(' OR ')+')'+(reagentTerms.length?' AND ('+reagentTerms.slice(0,3).map(t=>'"'+t+'"').join(' OR ')+')':'');
+
+  const textTokens=fullText.match(/\b[A-Za-z][A-Za-z0-9-]{1,18}\b/g)||[];
+  for(const tok of textTokens){
+   if(!STOPWORDS.has(tok.toLowerCase())&&!/^(WB|IF|CF|OTHER|BR|day\d*)$/i.test(tok)){
+    for(const v of expandBioVariants(tok))addUnique(reagentTerms,v);
+   }
+  }
+
+  const zhName=expStr||record?.title||record?.schedule?.label||'实验操作';
+  const enName=enMatch||methodAliases[0]||reagentTerms.slice(0,2).join(' ')||'Experimental procedure';
+  const summaryText='识别实验：'+zhName+'；检索关键词：'+(reagentTerms.length?reagentTerms.slice(0,8).join('、'):'（等待 AI 或补充英文检索词）');
+  const webTerms=[...methodAliases,...reagentTerms].filter(t=>t&&!/[\u3400-\u9fff]/.test(t)).slice(0,4);
+  const webTerm=webTerms.length
+   ?'("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal] OR "Nat Commun"[Journal] OR "Sci Adv"[Journal]) AND ('+webTerms.map(t=>'"'+t+'"').join(' AND ')+')'
+   :'("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal])';
+
   return {
-   experimentNameZh:tech.zh,
-   experimentNameEn:tech.en,
-   methodAliases:tech.aliases.slice(),
+   experimentNameZh:zhName,
+   experimentNameEn:enName,
+   methodAliases:methodAliases.slice(0,6),
+   sectionKeywords:[],
    reagentTerms:reagentTerms.slice(0,12),
    extraTerms:extraList,
+   aiQueries:[],
    summaryText,
    pubmedWebUrl:'https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent(webTerm),
    fingerprint:computeFingerprint(record)
@@ -211,22 +154,29 @@
 
  async function summarizeExperiment(record,extraKeywords){
   const local=summarizeLocal(record,extraKeywords);
-  if(window.BenchAI?.summarizeForPubMed&&window.BenchAI.isReady()){
+  if(window.BenchAI?.planPubMed&&window.BenchAI.isReady()){
    try{
-    const aiRes=await window.BenchAI.summarizeForPubMed(record,local);
-    if(aiRes){
-     if(aiRes.experimentNameZh)local.experimentNameZh=aiRes.experimentNameZh;
-     if(aiRes.experimentNameEn)local.experimentNameEn=aiRes.experimentNameEn;
-     if(Array.isArray(aiRes.methodAliases)){
-      for(const a of aiRes.methodAliases)addUnique(local.methodAliases,a);
+    const aiPlan=await window.BenchAI.planPubMed(record,extraKeywords,local);
+    if(aiPlan){
+     if(aiPlan.experimentNameZh)local.experimentNameZh=aiPlan.experimentNameZh;
+     if(aiPlan.experimentNameEn)local.experimentNameEn=aiPlan.experimentNameEn;
+     if(Array.isArray(aiPlan.sectionKeywords)){
+      for(const s of aiPlan.sectionKeywords)if(!/[\u3400-\u9fff]/.test(String(s||'')))addUnique(local.sectionKeywords,s);
      }
-     if(Array.isArray(aiRes.reagentTerms)){
+     if(Array.isArray(aiPlan.coreTerms)){
       const merged=[...local.extraTerms.filter(x=>!/[\u3400-\u9fff]/.test(x))];
-      for(const t of aiRes.reagentTerms)if(!/[\u3400-\u9fff]/.test(String(t||'')))addUnique(merged,t);
+      for(const t of aiPlan.coreTerms)if(!/[\u3400-\u9fff]/.test(String(t||'')))for(const v of expandBioVariants(t))addUnique(merged,v);
       for(const t of local.reagentTerms)addUnique(merged,t);
-      local.reagentTerms=merged.slice(0,12);
+      local.reagentTerms=merged.slice(0,14);
      }
-     if(aiRes.summaryText)local.summaryText=aiRes.summaryText;
+     if(Array.isArray(aiPlan.queries)){
+      local.aiQueries=aiPlan.queries.map(q=>String(q||'').trim()).filter(q=>q&&!/[\u3400-\u9fff]/.test(q));
+     }
+     if(aiPlan.summaryText)local.summaryText=aiPlan.summaryText;
+     const wt=local.reagentTerms.filter(t=>!/[\u3400-\u9fff]/.test(t)).slice(0,3);
+     if(wt.length){
+      local.pubmedWebUrl='https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent('("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal] OR "Nat Commun"[Journal] OR "Sci Adv"[Journal]) AND '+wt.map(t=>'"'+t+'"').join(' AND '));
+     }
     }
    }catch{}
   }
@@ -235,21 +185,35 @@
 
  async function rawFetchText(url){
   if(window.BenchSync?.isLoopbackWin?.()){
-   const r=await fetch('/api/pubmed',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({url}),
-    signal:AbortSignal.timeout(30000)
-   });
+   const r=await fetch('/api/pubmed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),signal:AbortSignal.timeout(30000)});
    const text=await r.text();
    if(!r.ok){
     let msg='HTTP '+r.status;
     try{const j=JSON.parse(text);if(j?.message)msg=j.message;}catch{}
-    const err=new Error(msg);
-    err.status=r.status;
-    throw err;
+    throw Object.assign(new Error(msg),{status:r.status});
    }
    return text;
+  }
+  const srv=window.BenchSync?.getServerInfo?.();
+  if(srv?.url&&typeof srv.url==='string'){
+   try{
+    const r=await fetch(srv.url.replace(/\/+$/,'')+'/api/pubmed',{
+     method:'POST',
+     headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({url}),
+     signal:AbortSignal.timeout(30000)
+    });
+    if(r.ok)return await r.text();
+    if(r.status===403||r.status===400){
+     const txt=await r.text();
+     let msg='HTTP '+r.status;
+     try{const j=JSON.parse(txt);if(j?.message)msg=j.message;}catch{}
+     throw Object.assign(new Error(msg),{status:r.status});
+    }
+   }catch(e){
+    if(e?.status===403||e?.status===400)throw e;
+    // Fallback to direct NCBI if proxy route unavailable
+   }
   }
   if(window.BenchNative&&typeof window.BenchNative.httpGet==='function'){
    return await new Promise((resolve,reject)=>{
@@ -327,24 +291,15 @@
   const clone=el.cloneNode(true);
   for(const tag of clone.querySelectorAll('title, xref[ref-type="bibr"], table-wrap, fig, supplementary-material, graphic, media'))tag.remove();
   const ps=Array.from(clone.querySelectorAll('p'));
-  if(ps.length){
-   return ps.map(p=>p.textContent.replace(/\s+/g,' ').trim()).filter(Boolean).join('\n\n');
-  }
+  if(ps.length)return ps.map(p=>p.textContent.replace(/\s+/g,' ').trim()).filter(Boolean).join('\n\n');
   return clone.textContent.replace(/\s+/g,' ').trim();
  }
 
- function expandSynonyms(term){
-  const found=REAGENT_MAP.find(([,canon])=>canon.toLowerCase()===term.toLowerCase());
-  if(found)return found[2];
-  return [term];
- }
-
  function matchesTerm(textLower,term){
-  const syns=expandSynonyms(term);
-  for(const s of syns){
+  for(const s of expandBioVariants(term)){
    const k=s.toLowerCase().trim();
    if(!k)continue;
-   if(k.length<=4){
+   if(k.length<=5){
     const escRe=k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     if(new RegExp('(?:^|[^a-z0-9])'+escRe+'(?:$|[^a-z0-9])','i').test(textLower))return true;
    }else{
@@ -354,30 +309,49 @@
   return false;
  }
 
+ function collectAtomicTokens(summary){
+  const tokSet=[];
+  const src=[...(summary.sectionKeywords||[]),...(summary.methodAliases||[])];
+  for(const phrase of src){
+   const clean=String(phrase||'').trim();
+   if(clean&&clean.split(/\s+/).length<=3)addUnique(tokSet,clean);
+   for(const w of clean.match(/[A-Za-z][A-Za-z0-9-]{2,20}/g)||[]){
+    if(!STOPWORDS.has(w.toLowerCase()))addUnique(tokSet,w);
+   }
+  }
+  return tokSet;
+ }
+
  function scoreTextSnippet(title,text,summary){
   const titleLow=String(title||'').toLowerCase();
   const textLow=String(text||'').toLowerCase();
-  let expHits=0;
-  let titleExpHit=false;
-  for(const a of summary.methodAliases){
-   const al=a.toLowerCase();
-   if(titleLow.includes(al)){titleExpHit=true;}
-   if(textLow.includes(al))expHits++;
+  const combined=titleLow+' '+textLow;
+
+  let secHits=0,titleHit=false;
+  const secTokens=collectAtomicTokens(summary);
+  for(const t of secTokens){
+   if(matchesTerm(titleLow,t))titleHit=true;
+   if(matchesTerm(combined,t))secHits++;
   }
-  if(!titleExpHit&&!expHits)return null;
 
   const matchedTerms=[];
-  let reagentScore=0;
+  let coreScore=0,extraHits=0;
   const extraLow=new Set((summary.extraTerms||[]).map(x=>x.toLowerCase()));
-  for(const t of summary.reagentTerms){
-   if(matchesTerm(titleLow+' '+textLow,t)){
+  for(const t of (summary.reagentTerms||[])){
+   if(matchesTerm(combined,t)){
     matchedTerms.push(t);
-    reagentScore+=extraLow.has(t.toLowerCase())?20:12;
+    const isEx=extraLow.has(t.toLowerCase());
+    if(isEx)extraHits++;
+    coreScore+=isEx?20:14;
    }
   }
-  const hasProc=/\b(?:transferred|blocked|incubated|separated|resolved|washed|stained|fixed|imaged|lysed|electrophores\w*|centrifug\w*|diluted|mounted|scanned|amplified)\b/i.test(textLow);
-  const lenOk=text.length>=220&&text.length<=2400;
-  const score=(titleExpHit?40:0)+expHits*16+reagentScore+(hasProc?15:0)+(lenOk?10:0);
+
+  if(!titleHit&&secHits===0&&matchedTerms.length===0&&extraHits===0)return null;
+
+  const hasProc=/\b(?:injected|administered|treated|inoculated|implanted|incubated|transferred|blocked|separated|resolved|washed|stained|fixed|imaged|lysed|electrophores\w*|centrifug\w*|diluted|mounted|scanned|amplified|sequenced|analyzed|sacrificed|euthanized|measured|monitored)\b/i.test(textLow);
+  const hasUnits=/\b(?:\d+\s*(?:mg\/kg|mg|μg|ug|ng|mL|ml|μL|uL|mM|μM|uM|%|min|h|hours|days|weeks|°C|V|mA|rpm)|i\.p\.|s\.c\.|i\.v\.)/i.test(text);
+  const lenOk=text.length>=180&&text.length<=2600;
+  const score=(titleHit?35:0)+secHits*10+coreScore+(hasProc?15:0)+(hasUnits?12:0)+(lenOk?10:0);
   return {score,matchedTerms};
  }
 
@@ -411,9 +385,12 @@
    pool=allSecs.length?allSecs:[articleEl.querySelector('body')].filter(Boolean);
   }
 
-  let best=null;
+  let best=null,fallback=null;
   const tryCandidate=(secTitle,rawText)=>{
    if(!rawText||rawText.length<80)return;
+   if(!fallback&&rawText.length>=150){
+    fallback={sectionTitle:secTitle||'Methods',excerpt:truncateSnippet(rawText),matchedTerms:[],protocolScore:5};
+   }
    const scored=scoreTextSnippet(secTitle,rawText,summary);
    if(!scored)return;
    if(!best||scored.score>best.protocolScore){
@@ -430,18 +407,44 @@
    const secTitle=sec.querySelector(':scope > title')?.textContent?.replace(/\s+/g,' ').trim()||'Methods';
    const fullSecText=cleanNodeText(sec);
    const hasChildSecs=!!sec.querySelector(':scope > sec');
-   if(!(hasChildSecs&&fullSecText.length>2500)){
-    tryCandidate(secTitle,fullSecText);
-   }
+   if(!(hasChildSecs&&fullSecText.length>2500))tryCandidate(secTitle,fullSecText);
    if(fullSecText.length>2200){
     const paras=fullSecText.split(/\n{2,}/).filter(p=>p.length>=80);
     for(let i=0;i<paras.length;i++){
-     const windowText=paras[i]+(paras[i+1]?'\n\n'+paras[i+1]:'');
-     tryCandidate(secTitle,windowText);
+     tryCandidate(secTitle,paras[i]+(paras[i+1]?'\n\n'+paras[i+1]:''));
     }
    }
   }
-  return best;
+  return best||fallback;
+ }
+
+ function buildTermOr(words){
+  const uniq=[];
+  for(const w of words)for(const v of expandBioVariants(w))if(!/[\u3400-\u9fff]/.test(v))addUnique(uniq,v);
+  if(!uniq.length)return '';
+  return '('+uniq.slice(0,4).map(t=>'"'+t.replace(/"/g,'')+'"[METHODS]').join(' OR ')+')';
+ }
+
+ function buildSearchClauses(summary){
+  const aiQ=(summary.aiQueries||[]).filter(q=>q&&!/"[^"]{36,}"/.test(q));
+  const atomicMethodTerms=collectAtomicTokens(summary).filter(t=>t.length>=2&&!/[\u3400-\u9fff]/.test(t));
+  const coreTerms=(summary.reagentTerms||[]).filter(t=>t&&!/[\u3400-\u9fff]/.test(t));
+  const mergedTerms=[];
+  for(const t of [...coreTerms,...atomicMethodTerms])addUnique(mergedTerms,t);
+
+  const fallbackStrict=mergedTerms.length>=2
+   ?(buildTermOr([mergedTerms[0]])+' AND '+buildTermOr(mergedTerms.slice(1,4)))
+   :(mergedTerms.length?buildTermOr(mergedTerms):'"methods"[METHODS]');
+  const fallbackMed=mergedTerms.length>=2
+   ?(buildTermOr(mergedTerms.slice(0,2))+' AND '+buildTermOr(mergedTerms.slice(1,5)))
+   :fallbackStrict;
+  const fallbackBroad=mergedTerms.length?buildTermOr(mergedTerms.slice(0,3)):'"methods"[METHODS]';
+
+  return {
+   strict:aiQ[0]||fallbackStrict,
+   med:aiQ[1]||fallbackMed,
+   broad:aiQ[2]||fallbackBroad
+  };
  }
 
  function recencyBonus(yearStr){
@@ -454,15 +457,11 @@
 
  async function searchMethodsReferences(record,{extraKeywords='',onProgress}={}){
   const progress=typeof onProgress==='function'?onProgress:()=>{};
-  progress('正在总结本次实验名称与关键试剂…');
+  progress('正在调用 AI 归纳实验与检索策略…');
   const summary=await summarizeExperiment(record,extraKeywords);
+  const clauses=buildSearchClauses(summary);
 
-  const expTerms=summary.methodAliases.filter(a=>!/[\u3400-\u9fff]/.test(a)).slice(0,3).map(a=>'"'+a+'"[METHODS]');
-  const expClause='('+(expTerms.length?expTerms:['"methods"[METHODS]']).join(' OR ')+')';
-  const queryReagents=summary.reagentTerms.filter(t=>t&&!/[\u3400-\u9fff]/.test(t)).slice(0,6);
-  const regClause=queryReagents.length?'('+queryReagents.map(t=>'"'+t+'"[METHODS]').join(' OR ')+')':'';
-
-  const stageIds=new Map(); // id -> stageBonus
+  const stageIds=new Map();
   const pushIds=(ids,bonus)=>{
    for(const id of ids){
     const prev=stageIds.get(id)||0;
@@ -470,38 +469,40 @@
    }
   };
 
-  progress('正在检索 PubMed 高影响因子期刊（Nature / Cell / Science）…');
+  progress('正在检索 PubMed 顶刊（Nature / Cell / Science）…');
   try{
-   const q1='("open access"[filter]) AND '+expClause+(regClause?' AND '+regClause:'')+' AND '+TIER1_QUERY;
-   pushIds(await pmcSearch(q1,8),12);
+   pushIds(await pmcSearch('("open access"[filter]) AND ('+clauses.strict+') AND '+TIER1_QUERY,8),14);
   }catch(e){
    if(stageIds.size===0&&!e?.status)throw e;
   }
 
-  progress('正在检索顶刊子刊与高水平期刊（Nat Commun / Sci Adv / Nat Cell Biol 等）…');
+  progress('正在检索顶刊子刊与高水平期刊（Nat Commun / Sci Adv 等）…');
   try{
-   const q2='("open access"[filter]) AND '+expClause+(regClause?' AND '+regClause:'')+' AND '+TIER2_3_QUERY;
-   pushIds(await pmcSearch(q2,10),6);
+   pushIds(await pmcSearch('("open access"[filter]) AND ('+clauses.strict+') AND '+TIER2_3_QUERY,10),8);
   }catch{}
 
   if(stageIds.size<4){
-   progress('高分匹配结果较少，正在放宽条件补充检索 PubMed OA 文献…');
+   progress('正在放宽检索词匹配高分 OA 文献…');
    try{
-    const q3='("open access"[filter]) AND '+expClause+' AND ('+TIER1_QUERY+' OR '+TIER2_3_QUERY+')';
-    pushIds(await pmcSearch(q3,8),3);
+    pushIds(await pmcSearch('("open access"[filter]) AND ('+clauses.med+') AND ('+TIER1_QUERY+' OR '+TIER2_3_QUERY+')',10),5);
    }catch{}
-   if(stageIds.size<4&&regClause){
-    try{
-     const q4='("open access"[filter]) AND '+expClause+' AND '+regClause;
-     pushIds(await pmcSearch(q4,8),0);
-    }catch{}
-   }
+  }
+
+  if(stageIds.size<4){
+   progress('正在检索全部 PubMed Central OA 文献…');
+   try{
+    pushIds(await pmcSearch('("open access"[filter]) AND ('+clauses.med+')',8),2);
+   }catch{}
+  }
+
+  if(stageIds.size<3){
+   try{
+    pushIds(await pmcSearch('("open access"[filter]) AND ('+clauses.broad+')',8),0);
+   }catch{}
   }
 
   const allIds=Array.from(stageIds.keys()).slice(0,18);
-  if(!allIds.length){
-   return {summary,results:[]};
-  }
+  if(!allIds.length)return {summary,results:[]};
 
   progress('正在获取候选文献元数据并按期刊档次排序…');
   const metas=await pmcSummary(allIds);
@@ -527,8 +528,7 @@
    if(pmcVal&&!/^PMC/i.test(pmcVal))pmcVal='PMC'+pmcVal;
    const pmidVal=ids.find(el=>/^pmid$/i.test(el.getAttribute('pub-id-type')||''))?.textContent?.trim()||'';
    const doiVal=ids.find(el=>/^doi$/i.test(el.getAttribute('pub-id-type')||''))?.textContent?.trim()||'';
-   let meta=metaByPmc.get(pmcVal.toUpperCase())
-    ||selected.find(m=>(pmidVal&&m.pmid===pmidVal)||(doiVal&&m.doi===doiVal));
+   let meta=metaByPmc.get(pmcVal.toUpperCase())||selected.find(m=>(pmidVal&&m.pmid===pmidVal)||(doiVal&&m.doi===doiVal));
    if(!meta)continue;
 
    const snippet=extractBestMethodsSnippet(art,summary);
@@ -536,19 +536,11 @@
 
    const totalScore=meta.tierScore+snippet.protocolScore+recencyBonus(meta.year);
    results.push({
-    pmcid:meta.pmcid,
-    pmid:meta.pmid||pmidVal,
-    doi:meta.doi||doiVal,
-    title:meta.title,
-    journal:meta.journal,
-    year:meta.year,
-    tier:meta.tier,
-    badge:meta.badge,
-    sectionTitle:snippet.sectionTitle,
-    excerpt:snippet.excerpt,
-    matchedTerms:snippet.matchedTerms,
-    protocolScore:snippet.protocolScore,
-    totalScore
+    pmcid:meta.pmcid,pmid:meta.pmid||pmidVal,doi:meta.doi||doiVal,
+    title:meta.title,journal:meta.journal,year:meta.year,
+    tier:meta.tier,badge:meta.badge,
+    sectionTitle:snippet.sectionTitle,excerpt:snippet.excerpt,
+    matchedTerms:snippet.matchedTerms,protocolScore:snippet.protocolScore,totalScore
    });
   }
 
