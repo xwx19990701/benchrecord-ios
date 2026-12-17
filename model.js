@@ -1,54 +1,129 @@
 'use strict';
-const kinds={WB:['Western blotting','分子实验-WB'],IF:['Immunofluorescence','组织实验-IF与共聚焦'],CF:['Confocal microscopy','组织实验-IF与共聚焦'],OTHER:['Experimental procedure','本次实验']};
+const kinds={WB:['Western blotting','体外实验-WB'],IF:['Immunofluorescence','体外实验-IF与共聚焦'],CF:['Confocal microscopy','体外实验-IF与共聚焦'],OTHER:['Experimental procedure','本次实验']};
 const EXPERIMENT_TAXONOMY=[
- {group:'动物实验',items:['动物实验-小鼠','动物实验-大鼠','动物实验-行为学','动物实验-活体成像','动物实验-其他动物']},
- {group:'细胞实验',items:['细胞实验-培养传代','细胞实验-转染与病毒','细胞实验-增殖与毒性','细胞实验-凋亡与周期','细胞实验-迁移与侵袭','细胞实验-流式细胞术','细胞实验-共培养与代谢']},
- {group:'分子实验',items:['分子实验-WB','分子实验-qPCR','分子实验-PCR与克隆','分子实验-ELISA','分子实验-Co-IP与Pull-down','分子实验-ChIP与报告基因','分子实验-核酸与蛋白提取']},
- {group:'组织实验',items:['组织实验-HE与常规染色','组织实验-IHC','组织实验-IF与共聚焦','组织实验-电镜','组织实验-石蜡与冰冻切片']},
- {group:'组学实验',items:['组学实验-转录组测序','组学实验-单细胞测序','组学实验-蛋白与代谢组','组学实验-表观与基因组']},
- {group:'微生物与免疫',items:['微生物实验-培养与药敏','免疫实验-功能与抗体检测']},
- {group:'临床样本',items:['临床样本-血常规与生化','临床样本-样本库处理']},
- {group:'数据分析',items:['数据分析-生信与统计']}
+ {group:'体内实验',items:['体内实验-小鼠','体内实验-大鼠','体内实验-活体成像','体内实验-行为学','体内实验-其他动物']},
+ {group:'体外实验',items:['体外实验-WB','体外实验-qPCR','体外实验-流式','体外实验-ELISA','体外实验-细胞培养','体外实验-转染与病毒','体外实验-增殖与凋亡','体外实验-共培养与代谢','体外实验-IF与共聚焦','体外实验-IHC与切片','体外实验-Co-IP与ChIP','体外实验-核酸蛋白提取']},
+ {group:'数据分析',items:['数据分析-转录组','数据分析-单细胞','数据分析-代谢组','数据分析-蛋白组','数据分析-生信与统计']},
+ {group:'临床样本',items:['临床样本-IHC','临床样本-流式分选','临床样本-血常规与生化','临床样本-样本库处理']},
+ {group:'其他',items:['其他-微生物与药敏','其他-电镜与结构','其他-其他实验']}
 ];
 const TAXONOMY_EN={
- '分子实验-WB':'Western blotting',
- '分子实验-qPCR':'RT-qPCR',
- '分子实验-PCR与克隆':'PCR and molecular cloning',
- '分子实验-ELISA':'ELISA',
- '分子实验-Co-IP与Pull-down':'Co-immunoprecipitation',
- '分子实验-ChIP与报告基因':'ChIP assay',
- '分子实验-核酸与蛋白提取':'Nucleic acid and protein extraction',
- '组织实验-IF与共聚焦':'Immunofluorescence / Confocal microscopy',
- '组织实验-IHC':'Immunohistochemistry',
- '组织实验-HE与常规染色':'H&E staining',
- '组织实验-电镜':'Electron microscopy',
- '组织实验-石蜡与冰冻切片':'Tissue sectioning',
- '细胞实验-流式细胞术':'Flow cytometry',
- '细胞实验-培养传代':'Cell culture',
- '细胞实验-转染与病毒':'Cell transfection',
- '细胞实验-增殖与毒性':'Cell proliferation assay',
- '细胞实验-凋亡与周期':'Apoptosis and cell cycle assay',
- '细胞实验-迁移与侵袭':'Cell migration and invasion assay',
- '动物实验-小鼠':'In vivo mouse experiment',
- '动物实验-大鼠':'In vivo rat experiment',
- '动物实验-活体成像':'In vivo bioluminescence imaging',
- '组学实验-转录组测序':'RNA sequencing',
- '组学实验-单细胞测序':'Single-cell RNA sequencing'
+ '体内实验-小鼠':'In vivo mouse experiment',
+ '体内实验-大鼠':'In vivo rat experiment',
+ '体内实验-活体成像':'In vivo bioluminescence imaging',
+ '体内实验-行为学':'Animal behavioral test',
+ '体内实验-其他动物':'In vivo animal experiment',
+ '体外实验-WB':'Western blotting',
+ '体外实验-qPCR':'RT-qPCR',
+ '体外实验-流式':'Flow cytometry',
+ '体外实验-ELISA':'ELISA',
+ '体外实验-细胞培养':'Cell culture',
+ '体外实验-转染与病毒':'Cell transfection and viral transduction',
+ '体外实验-增殖与凋亡':'Cell proliferation and apoptosis assay',
+ '体外实验-共培养与代谢':'Cell co-culture and metabolic assay',
+ '体外实验-IF与共聚焦':'Immunofluorescence / Confocal microscopy',
+ '体外实验-IHC与切片':'Tissue sectioning and immunohistochemistry',
+ '体外实验-Co-IP与ChIP':'Co-immunoprecipitation / ChIP assay',
+ '体外实验-核酸蛋白提取':'Nucleic acid and protein extraction',
+ '数据分析-转录组':'RNA-seq bioinformatic analysis',
+ '数据分析-单细胞':'Single-cell RNA-seq analysis',
+ '数据分析-代谢组':'Metabolomics analysis',
+ '数据分析-蛋白组':'Proteomics analysis',
+ '数据分析-生信与统计':'Bioinformatics and statistical analysis',
+ '临床样本-IHC':'Clinical tissue immunohistochemistry',
+ '临床样本-流式分选':'Clinical sample flow sorting',
+ '临床样本-血常规与生化':'Clinical hematology and biochemistry',
+ '临床样本-样本库处理':'Clinical biobank sample processing',
+ '其他-微生物与药敏':'Microbiology culture and susceptibility',
+ '其他-电镜与结构':'Electron microscopy',
+ '其他-其他实验':'Experimental procedure'
 };
-function inferExperimentType(text){
+const LEGACY_TYPE_MAP={
+ '动物实验-小鼠':'体内实验-小鼠',
+ '动物实验-大鼠':'体内实验-大鼠',
+ '动物实验-活体成像':'体内实验-活体成像',
+ '动物实验-行为学':'体内实验-行为学',
+ '动物实验-其他动物':'体内实验-其他动物',
+ '分子实验-WB':'体外实验-WB',
+ '分子实验-qPCR':'体外实验-qPCR',
+ '分子实验-PCR与克隆':'体外实验-qPCR',
+ '分子实验-ELISA':'体外实验-ELISA',
+ '分子实验-Co-IP与Pull-down':'体外实验-Co-IP与ChIP',
+ '分子实验-ChIP与报告基因':'体外实验-Co-IP与ChIP',
+ '分子实验-核酸与蛋白提取':'体外实验-核酸蛋白提取',
+ '细胞实验-流式细胞术':'体外实验-流式',
+ '细胞实验-培养传代':'体外实验-细胞培养',
+ '细胞实验-转染与病毒':'体外实验-转染与病毒',
+ '细胞实验-增殖与毒性':'体外实验-增殖与凋亡',
+ '细胞实验-凋亡与周期':'体外实验-增殖与凋亡',
+ '细胞实验-迁移与侵袭':'体外实验-增殖与凋亡',
+ '细胞实验-共培养与代谢':'体外实验-共培养与代谢',
+ '组织实验-IF与共聚焦':'体外实验-IF与共聚焦',
+ '组织实验-HE与常规染色':'体外实验-IHC与切片',
+ '组织实验-石蜡与冰冻切片':'体外实验-IHC与切片',
+ '组织实验-IHC':'临床样本-IHC',
+ '组学实验-转录组测序':'数据分析-转录组',
+ '组学实验-单细胞测序':'数据分析-单细胞',
+ '组学实验-蛋白与代谢组':'数据分析-代谢组',
+ '组学实验-表观与基因组':'数据分析-生信与统计',
+ '微生物实验-培养与药敏':'其他-微生物与药敏',
+ '免疫实验-功能与抗体检测':'体外实验-流式',
+ '数据分析-生信与统计':'数据分析-生信与统计'
+};
+function migrateExpType(raw){
+ const s=String(raw||'').trim();
+ if(!s)return '';
+ if(LEGACY_TYPE_MAP[s])return LEGACY_TYPE_MAP[s];
+ for(const g of EXPERIMENT_TAXONOMY)if(g.items.includes(s))return s;
+ if(/^(?:体内实验|体外实验|数据分析|临床样本|其他)-/.test(s))return s;
+ if(/^动物实验[-—·]/.test(s))return '体内实验-'+s.replace(/^动物实验[-—·]\s*/,'');
+ if(/^(?:细胞|分子|组织)实验[-—·]/.test(s))return '体外实验-'+s.replace(/^(?:细胞|分子|组织)实验[-—·]\s*/,'');
+ if(/^组学实验[-—·]/.test(s))return '数据分析-'+s.replace(/^组学实验[-—·]\s*/,'');
+ if(/^临床样本[-—·]/.test(s))return '临床样本-'+s.replace(/^临床样本[-—·]\s*/,'');
+ return '其他-'+s.replace(/^其他[-—·]\s*/,'');
+}
+function inferExperimentTypes(text){
  const s=String(text||'').normalize('NFKC');
  const rules=[
-  [/共聚焦|confocal|免疫荧光|\bIF\b|immunofluorescence/i,'组织实验-IF与共聚焦','IF'],
-  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,'分子实验-WB','WB'],
-  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR/i,'分子实验-qPCR','OTHER'],
-  [/免疫组化|\bIHC\b|immunohistochem/i,'组织实验-IHC','OTHER'],
-  [/流式|\bFACS\b|flow\s*cytometr/i,'细胞实验-流式细胞术','OTHER'],
-  [/\bELISA\b|酶联免疫/i,'分子实验-ELISA','OTHER'],
-  [/小鼠|裸鼠|C57BL|BALB\/c|\bmice\b|\bmouse\b/i,'动物实验-小鼠','OTHER'],
-  [/大鼠|SD大鼠|Wistar|\brat\b|\brats\b/i,'动物实验-大鼠','OTHER']
+  [/小鼠|裸鼠|C57BL|BALB\/c|\bmice\b|\bmouse\b|荷瘤|皮下接种/i,'体内实验-小鼠','OTHER'],
+  [/大鼠|SD大鼠|Wistar|\brat\b|\brats\b/i,'体内实验-大鼠','OTHER'],
+  [/活体成像|IVIS/i,'体内实验-活体成像','OTHER'],
+  [/水迷宫|旷场|高架十字|行为学/i,'体内实验-行为学','OTHER'],
+  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,'体外实验-WB','WB'],
+  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR|TRIzol|cDNA/i,'体外实验-qPCR','OTHER'],
+  [/流式分选/i,'临床样本-流式分选','OTHER'],
+  [/流式|\bFACS\b|flow\s*cytometr/i,'体外实验-流式','OTHER'],
+  [/\bELISA\b|酶联免疫/i,'体外实验-ELISA','OTHER'],
+  [/共聚焦|confocal|免疫荧光|\bIF\b|immunofluorescence/i,'体外实验-IF与共聚焦','IF'],
+  [/临床.*(?:免疫组化|\bIHC\b)|(?:病理|患者|石蜡).*\bIHC\b/i,'临床样本-IHC','OTHER'],
+  [/免疫组化|\bIHC\b|immunohistochem/i,'体外实验-IHC与切片','OTHER'],
+  [/Co-?IP|ChIP|Pull-?down/i,'体外实验-Co-IP与ChIP','OTHER'],
+  [/CCK-?8|MTT|凋亡|细胞周期|划痕|Transwell|侵袭|增殖/i,'体外实验-增殖与凋亡','OTHER'],
+  [/共培养|Seahorse|OCR|ECAR/i,'体外实验-共培养与代谢','OTHER'],
+  [/单细胞|\bscRNA/i,'数据分析-单细胞','OTHER'],
+  [/转录组|\bRNA-?seq\b/i,'数据分析-转录组','OTHER'],
+  [/代谢组|\bLC-?MS\b/i,'数据分析-代谢组','OTHER'],
+  [/蛋白组/i,'数据分析-蛋白组','OTHER'],
+  [/生物信息|差异基因|KEGG|GO富集|热图|统计学/i,'数据分析-生信与统计','OTHER'],
+  [/患者|临床|外周血|血清|穿刺|活检|样本库/i,'临床样本-样本库处理','OTHER']
  ];
- for(const [re,expType,legacyType] of rules)if(re.test(s))return {expType,legacyType};
- return {expType:'',legacyType:''};
+ const hits=[],seen=new Set();
+ for(const [re,expType,legacyType] of rules){
+  const m=s.match(re);
+  if(m&&!seen.has(expType)){
+   seen.add(expType);
+   hits.push({idx:m.index??0,expType,legacyType});
+  }
+ }
+ hits.sort((a,b)=>a.idx-b.idx);
+ return {expTypes:hits.map(x=>x.expType),expType:hits[0]?.expType||'',legacyType:hits.find(x=>x.legacyType!=='OTHER')?.legacyType||(hits.length?'OTHER':'')};
+}
+function inferExperimentType(text){
+ const res=inferExperimentTypes(text);
+ return {expType:res.expType,legacyType:res.legacyType};
+}
+function splitTagList(str){
+ return Array.from(new Set(String(str||'').split(/[、，,；;\n]+/).map(x=>x.trim()).filter(Boolean)));
 }
 function techNamePair(r){
  const expStr=String(r?.expType||'').trim();
@@ -96,17 +171,17 @@ function formatNumberedLines(input){
 }
 function parseNotes(raw){
  const s=raw.normalize('NFKC').trim(),get=re=>((s.match(re)||[])[1]||'').trim();
- const inferred=inferExperimentType(s);
+ const inferred=inferExperimentTypes(s);
  let samples=get(/(?:样本|样品|分组|sample[s]?)\s*(?:是|为|包括|[:：])\s*([^,;。!\n]+)/i);
  let device=get(/(?:仪器|设备|显微镜|软件|instrument)\s*(?:是|为|[:：])\s*([^,;。!\n]+)/i);
  let notes=[],steps=[];
- const diaryRe=/^(?:结果|备注|观察结果|提示|待补|明天|计划|希望|就这些)|(?:心里有点|忐忑|有点抖|应该还行|记录一下流程|记录一下时间点|明天继续|背景有点花|今天大概.*点|晚上.*点|早上.*点)/;
- for(let line of s.split(/(?:[。;!\n]+|[,.]?\s*(?:然后|随后|接着|最后)|\.\s+|,(?=样本|样品|仪器|软件|设备|备注|结果|先|我))/)){
+ const diaryRe=/^(?:备注|小记|手感|心情|吐槽|提醒|希望|就这些)|(?:心里有点|忐忑|有点抖|应该还行|记录一下流程|记录一下时间点|希望.*干净|背景有点花)/;
+ for(let line of s.split(/(?:[。;!\n]+|[,.]?\s*(?:然后|随后|接着|最后)|\.\s+|,(?=样本|样品|仪器|软件|设备|备注|先|我))/)){
   line=line.trim().replace(/^[,、\s]+|[,、\s]+$/g,'');if(!line)continue;
   if(diaryRe.test(line))notes.push(line);
   else if(![samples,device].some(v=>v&&line.endsWith(v)&&/^(样本|样品|分组|仪器|设备|显微镜|软件)/.test(line)))steps.push(line);
  }
- return {expType:inferred.expType,type:inferred.legacyType,samples,device,steps:formatNumberedLines(steps),notes:formatNumberedLines(notes)};
+ return {expTypes:inferred.expTypes,expType:inferred.expType,type:inferred.legacyType,samples,device,steps:formatNumberedLines(steps),notes:formatNumberedLines(notes)};
 }
 const included=r=>r.items.filter(x=>x.use);
 const details=x=>[x.name,x.brand,x.cat&&'Cat. '+x.cat,x.lot&&'Lot '+x.lot,x.actual].filter(Boolean).join(', ');
@@ -142,6 +217,81 @@ function exportLines(r){
  const tp=techNamePair(r);
  const refExcerpt=r.refPaper?.excerpt?'参考原文片段摘录：\n'+String(r.refPaper.excerpt).slice(0,1200):'';
  return [r.title||tp.zh,r.date+'  /  '+r.id,'Methods  ·  '+tp.en,r.draft,'写作参考 · 仅供核对写作结构，不代表复现原文',source(r),refExcerpt,'本次实验依据 · 作者核对稿',r.samples&&'样本：'+r.samples,r.device&&'仪器 / 软件：'+r.device,...included(r).map(x=>'试剂：'+details(x)),r.steps,'BenchRecord v'+(typeof APP_VERSION!=='undefined'?APP_VERSION:'2.3.1')+'  ·  自动整理初稿，投稿前请逐项复核。'].filter(Boolean)
+}
+function recordToMarkdown(rec){
+ const types=Array.isArray(rec?.expTypes)&&rec.expTypes.length?rec.expTypes:(rec?.expType?[rec.expType]:[]);
+ const groups=splitTagList(rec?.samples);
+ const devs=splitTagList(rec?.device);
+ const lines=[
+  '# '+(rec?.title||types[0]||'未命名实验'),
+  '',
+  '- **记录编号**: `'+(rec?.id||'')+'`',
+  '- **项目**: '+(rec?.project||'项目A'),
+  '- **日期**: '+(rec?.date||''),
+  types.length?('- **实验类型**: '+types.join(' / ')):'',
+  groups.length?('- **样本 / 分组**: '+groups.join('、')):'',
+  devs.length?('- **仪器 / 软件**: '+devs.join('、')):'',
+  ''
+ ].filter(x=>x!==undefined&&x!=='');
+ if(rec?.schedule?.startDate){
+  lines.push('## 周期计划','> '+rec.schedule.startDate+' 起 · 共 '+rec.schedule.days+' 天 · '+(rec.schedule.label||rec.title||'周期实验'),'');
+  for(const ru of (rec.schedule.rules||[])){
+   if(ru.kind==='every')lines.push('- 每 '+ru.interval+' 天（D'+(ru.startDay||1)+'-D'+(ru.endDay||rec.schedule.days)+'）：'+ru.task);
+   else if(ru.kind==='days')lines.push('- Day '+(ru.days||[]).join(', ')+'：'+ru.task);
+  }
+  lines.push('');
+ }
+ if(Array.isArray(rec?.timeSlots)&&rec.timeSlots.length){
+  lines.push('## 24 小时时段安排');
+  for(const sl of rec.timeSlots){
+   lines.push('- `'+(sl.date||rec.date||'')+' '+(sl.startTime||'')+(sl.endTime?'-'+sl.endTime:'')+'` '+sl.task);
+  }
+  lines.push('');
+ }
+ if(rec?.raw?.trim()){
+  lines.push('## 原始记录',rec.raw.trim(),'');
+ }
+ const pSteps=Array.isArray(rec?.protocolSteps)&&rec.protocolSteps.length?rec.protocolSteps:null;
+ if(pSteps){
+  lines.push('## 实验步骤（含标准 Protocol 对照）');
+  pSteps.forEach((st,i)=>{
+   const tag=st.source==='template'?' *(标准流程待补充)*':'';
+   lines.push((i+1)+'. '+stripLineNumberPrefix(st.text||'')+tag);
+  });
+  lines.push('');
+ }else if(rec?.steps?.trim()){
+  lines.push('## 实验步骤',rec.steps.trim(),'');
+ }
+ if(Array.isArray(rec?.items)&&rec.items.length){
+  lines.push('## 试剂与耗材','| 纳入Methods | 名称 | 品牌 | 货号 | 批号 | 本次用量/浓度 |','| :---: | --- | --- | --- | --- | --- |');
+  for(const it of rec.items){
+   const cell=v=>String(v||'').replace(/\|/g,'/').replace(/\r?\n/g,' ');
+   lines.push('| '+(it.use?'✓':'')+' | '+cell(it.name)+' | '+cell(it.brand)+' | '+cell(it.cat)+' | '+cell(it.lot)+' | '+cell(it.actual||it.spec)+' |');
+  }
+  lines.push('');
+ }
+ if(rec?.notes?.trim()){
+  lines.push('## 备注',rec.notes.trim(),'');
+ }
+ if(rec?.draft?.trim()){
+  lines.push('## Methods 草稿',rec.draft.trim(),'');
+  if(rec.refPaper?.title){
+   lines.push('> 参考文献：'+rec.refPaper.title+(rec.refPaper.doi?' (DOI: '+rec.refPaper.doi+')':''),'');
+  }
+ }
+ return lines.join('\n');
+}
+function notebookToMarkdown(records){
+ const header=[
+  '# BenchRecord 实验记录本导出',
+  '',
+  '- 导出时间：'+new Date().toISOString(),
+  '- 总记录数：'+records.length,
+  '',
+  '---',
+  ''
+ ].join('\n');
+ return header+records.map(recordToMarkdown).join('\n---\n\n');
 }
 function docx(lines){
  const data={},put=(k,v)=>data[k]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+v);

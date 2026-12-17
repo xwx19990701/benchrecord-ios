@@ -155,9 +155,11 @@
   const out={
    id:str(doc.id),
    title:str(doc.title),
+   project:str(doc.project||'').trim()||'项目A',
    date:str(doc.date),
    type,
    expType:str(doc.expType),
+   expTypes:Array.isArray(doc.expTypes)?doc.expTypes.map(v=>str(v).trim()).filter(Boolean):(str(doc.expType)?[str(doc.expType)]:[]),
    raw:str(doc.raw),
    steps:str(doc.steps),
    samples:str(doc.samples),
@@ -181,6 +183,8 @@
   if(Array.isArray(doc.refCandidates))out.refCandidates=doc.refCandidates;
   if(typeof doc.refFingerprint==='string')out.refFingerprint=doc.refFingerprint;
   if(doc.schedule&&typeof doc.schedule==='object')out.schedule=doc.schedule;
+  if(Array.isArray(doc.protocolSteps))out.protocolSteps=doc.protocolSteps.slice(0,40).map(x=>({text:str(x?.text),source:x?.source==='template'?'template':'user'})).filter(x=>x.text);
+  if(Array.isArray(doc.timeSlots))out.timeSlots=doc.timeSlots.slice(0,60);
   if(Array.isArray(doc.aiMissing))out.aiMissing=doc.aiMissing.map(v=>str(v)).filter(Boolean);
   return out;
  }

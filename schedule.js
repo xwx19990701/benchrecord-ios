@@ -248,6 +248,149 @@
   return normalizeSchedule({startDate,days,label:label||'周期实验',rules},anchor,labelHint,label||s.slice(0,24));
  }
 
+ function pad2(n){return String(Math.max(0,Math.floor(n))).padStart(2,'0');}
+ function parseClockTime(raw){
+  const m=String(raw||'').trim().match(/^(\d{1,2})\s*[:：]\s*(\d{2})$/);
+  if(!m)return '';
+  const h=Number(m[1]),min=Number(m[2]);
+  if(h<0||h>23||min<0||min>59)return '';
+  return pad2(h)+':'+pad2(min);
+ }
+ function toMinutes(hhmm){
+  const p=parseClockTime(hhmm);
+  if(!p)return NaN;
+  const [h,m]=p.split(':').map(Number);
+  return h*60+m;
+ }
+ function fromMinutes(mins){
+  const c=Math.max(0,Math.min(23*60+59,Math.round(mins)));
+  return pad2(Math.floor(c/60))+':'+pad2(c%60);
+ }
+ function normalizeTimeSlots(rawSlots,fallbackDate){
+  if(!Array.isArray(rawSlots))return [];
+  const out=[],seen=new Set();
+  for(const sl of rawSlots){
+   if(!sl||typeof sl!=='object')continue;
+   const startTime=parseClockTime(sl.startTime||sl.time);
+   const task=String(sl.task||sl.label||'').trim().slice(0,64);
+   if(!startTime||!task)continue;
+   const date=isIsoDate(sl.date)?sl.date:(isIsoDate(fallbackDate)?fallbackDate:'');
+   const day=Number(sl.day)>=1&&Number(sl.day)<=365?Math.round(Number(sl.day)):undefined;
+   const startMin=toMinutes(startTime);
+   const parsedEnd=parseClockTime(sl.endTime);
+   const endMin=parsedEnd?toMinutes(parsedEnd):NaN;
+   const endTime=(Number.isFinite(endMin)&&endMin>startMin)?parsedEnd:fromMinutes(startMin+30);
+   const key=[date,day||'',startTime,task].join('|');
+   if(seen.has(key))continue;
+   seen.add(key);
+   const entry={startTime,endTime,task};
+   if(date)entry.date=date;
+   if(day)entry.day=day;
+   out.push(entry);
+  }
+  return out.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||toMinutes(a.startTime)-toMinutes(b.startTime));
+ }
+ function parseClockFromCn(hStr,mStr,ampm){
+  let h=parseCnInt(hStr);
+  if(!Number.isFinite(h)||h<0||h>23)return '';
+  const min=mStr==='半'?30:(mStr?parseCnInt(mStr):0);
+  if(!Number.isFinite(min)||min<0||min>59)return '';
+  if(/下午|晚上|晚间|傍晚|午后/.test(ampm||'')&&h<12)h+=12;
+  else if(/中午/.test(ampm||'')&&h<11)h+=12;
+  else if(/凌晨/.test(ampm||'')&&h===12)h=0;
+  return pad2(h)+':'+pad2(min);
+ }
+ function parseTimeSlotsFromText(raw,baseDate){
+  const s=String(raw||'').normalize('NFKC').trim();
+  if(!s)return [];
+  const anchor=isIsoDate(baseDate)?baseDate:formatIso(Date.now()-new Date().getTimezoneOffset()*60000);
+  const slots=[];
+  const timeRe=/(?:(早上|上午|清晨|凌晨|中午|下午|傍晚|晚上|晚间)?\s*([0-9一二两三四五六七八九十]+)\s*(?:点|时)(?:(半|[0-9一二三四五六七八九十]+)分?)?|(\d{1,2}:\d{2}))/;
+  for(const clause of s.split(/[。；;\n,，]+/)){
+   const cl=clause.trim();
+   if(!cl)continue;
+   const m=cl.match(timeRe);
+   if(!m)continue;
+   const start=m[4]?parseClockTime(m[4]):parseClockFromCn(m[2],m[3],m[1]);
+   if(!start)continue;
+   const targetDate=/明天|次日/.test(cl)?addDays(anchor,1):(/后天/.test(cl)?addDays(anchor,2):anchor);
+   const repeatM=cl.match(/每\s*(?:隔\s*)?([0-9一二两三四五六七八九十]+)\s*(?:个?小时|h)/i);
+   const countM=cl.match(/共\s*([0-9一二两三四五六七八九十]+)\s*次/);
+   let task=cl.slice((m.index||0)+m[0].length).replace(/^(?:左右|起|开始|准时|的时候|时)?\s*(?:每\s*(?:隔\s*)?[0-9一二两三四五六七八九十]+\s*(?:个?小时|h)\s*)?(?:共\s*[0-9一二两三四五六七八九十]+\s*次\s*)?/i,'').trim();
+   task=cleanTaskText(task)||cleanTaskText(cl.slice(0,m.index||0))||'定时操作';
+   if(repeatM){
+    const stepH=parseCnInt(repeatM[1]);
+    const count=Math.min(12,Math.max(2,countM?(parseCnInt(countM[1])||4):4));
+    if(Number.isFinite(stepH)&&stepH>=1&&stepH<=12){
+     const baseMin=toMinutes(start);
+     for(let i=0;i<count;i++){
+      const tm=baseMin+i*stepH*60;
+      if(tm>=24*60)break;
+      slots.push({date:targetDate,startTime:fromMinutes(tm),endTime:fromMinutes(tm+30),task:task+'（第'+(i+1)+'次）'});
+     }
+     continue;
+    }
+   }
+   slots.push({date:targetDate,startTime:start,endTime:fromMinutes(toMinutes(start)+30),task});
+  }
+  return normalizeTimeSlots(slots,anchor);
+ }
+ function getTimeSlotsForDate(records,iso){
+  if(!isIsoDate(iso))return [];
+  const out=[];
+  for(const rec of (records||[])){
+   const color=rec?.schedule?.color||pickColor(rec?.id||rec?.title);
+   const title=rec?.title||rec?.expType||'实验记录';
+   const slots=Array.isArray(rec?.timeSlots)?rec.timeSlots:[];
+   for(const sl of slots){
+    const targetDate=sl.date||(rec?.schedule&&Number.isFinite(sl.day)?addDays(rec.schedule.startDate,sl.day-1):rec?.date);
+    if(targetDate!==iso)continue;
+    const sMin=toMinutes(sl.startTime),eMin=toMinutes(sl.endTime);
+    if(!Number.isFinite(sMin))continue;
+    out.push({
+     id:rec.id,
+     record:rec,
+     title,
+     task:sl.task,
+     startTime:sl.startTime,
+     endTime:Number.isFinite(eMin)&&eMin>sMin?sl.endTime:fromMinutes(sMin+30),
+     startMin:sMin,
+     endMin:Number.isFinite(eMin)&&eMin>sMin?Math.max(sMin+25,eMin):Math.min(24*60,sMin+30),
+     color
+    });
+   }
+  }
+  out.sort((a,b)=>a.startMin-b.startMin||a.endMin-b.endMin);
+  const active=[];
+  for(const item of out){
+   for(let i=active.length-1;i>=0;i--)if(active[i].endMin<=item.startMin)active.splice(i,1);
+   const usedCols=new Set(active.map(x=>x.col));
+   let col=0;while(usedCols.has(col))col++;
+   item.col=col;
+   active.push(item);
+  }
+  for(let i=0;i<out.length;i++){
+   let maxCol=out[i].col;
+   for(let j=0;j<out.length;j++){
+    if(!(out[j].endMin<=out[i].startMin||out[j].startMin>=out[i].endMin)){
+     if(out[j].col>maxCol)maxCol=out[j].col;
+    }
+   }
+   out[i].colCount=maxCol+1;
+  }
+  return out;
+ }
+ function conciseScheduleSummary(sched,iso){
+  if(!sched||!isIsoDate(sched.startDate))return '';
+  const target=isIsoDate(iso)?iso:sched.startDate;
+  const st=getScheduleStatusForDate(sched,target);
+  if(st){
+   const tasks=st.tasks.slice(0,2).map(t=>t.length>12?t.slice(0,11)+'…':t).join('、');
+   return 'Day '+st.dayNum+'/'+st.totalDays+(tasks?' · '+tasks:' · 观察期');
+  }
+  return sched.startDate+' 起 · 共 '+sched.days+' 天';
+ }
+
  function getRuleMatches(rule,dayNum,totalDays){
   if(!rule)return false;
   if(rule.kind==='every'){
@@ -391,9 +534,13 @@
   pickColor,
   normalizeSchedule,
   parseScheduleFromText,
+  normalizeTimeSlots,
+  parseTimeSlotsFromText,
+  getTimeSlotsForDate,
   getScheduleStatusForDate,
   getEntriesForDate,
   buildWeekLanes,
-  summarizeSchedule
+  summarizeSchedule,
+  conciseScheduleSummary
  };
 })();

@@ -18,7 +18,7 @@
  ];
  const normalizeEffort=v=>['auto','none','low','high','max'].includes(String(v||'').trim().toLowerCase())?String(v).trim().toLowerCase():'auto';
  let cfg=loadCfg();
- let serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
+ let serverAi={checked:false,ok:false,enabled:false,vision:false,asr:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
 
  function loadCfg(){
   const def={mode:'auto',preset:'zhipu',baseUrl:PRESETS.zhipu.url,apiKey:'',textModel:PRESETS.zhipu.text,visionModel:PRESETS.zhipu.vision};
@@ -157,6 +157,7 @@
 
  function isReady(){return !!activeChannel(false);}
  function isVisionReady(){return !!activeChannel(true);}
+ function isAsrReady(){return Boolean(serverAi.enabled&&serverAi.asr&&window.BenchSync?.getServerInfo?.()?.token);}
  function isAdmin(){return !!serverAi.isAdmin;}
 
  function hasCheckedOk(){return !!serverAi.ok;}
@@ -164,15 +165,15 @@
  async function checkServerAi(){
   const srv=window.BenchSync?.getServerInfo?.();
   if(!srv||typeof srv.url!=='string'||!srv.token){
-   serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
+   serverAi={checked:false,ok:false,enabled:false,vision:false,asr:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
    updateAiChrome();
    return serverAi;
   }
   try{
    const res=await window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op:'status'});
-   serverAi={checked:true,ok:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||'',organizeEffort:normalizeEffort(res.organizeEffort),methodsEffort:normalizeEffort(res.methodsEffort),isAdmin:!!res.isAdmin};
+   serverAi={checked:true,ok:true,enabled:!!res.enabled,vision:!!res.vision,asr:!!res.asr,textModel:res.textModel||'',visionModel:res.visionModel||'',organizeEffort:normalizeEffort(res.organizeEffort),methodsEffort:normalizeEffort(res.methodsEffort),isAdmin:!!res.isAdmin};
   }catch{
-   serverAi={checked:true,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
+   serverAi={checked:true,ok:false,enabled:false,vision:false,asr:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
   }
   updateAiChrome();
   return serverAi;
@@ -234,8 +235,8 @@
   return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload});
  }
 
-  const ORGANIZE_PROMPT_VER='v2.6.0';
-  const ORG_CACHE_KEY='bench.ai.orgCache.v260';
+  const ORGANIZE_PROMPT_VER='v3.0.0';
+  const ORG_CACHE_KEY='bench.ai.orgCache.v300';
   const orgMemCache=new Map();
   function readOrgCache(key){
    if(orgMemCache.has(key))return orgMemCache.get(key);
@@ -262,13 +263,15 @@
 
   const ORGANIZE_SYS=
    '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-   'JSON 格式：{"title":"简短实验标题","expType":"必须输出「一级大类-简洁二级项」格式的简短实验分类，如：动物实验-小鼠、分子实验-WB","samples":"样本或分组，多组用顿号（、）清晰分隔，无则空串","device":"仪器或软件，无则空串","steps":["今天已完成步骤1","今天已完成步骤2"],"notes":"主观情绪、时间安排、实验现象及后续多日排期摘要（每条一行，用\\n分隔）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":null}\n'+
+   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"样本或分组（多组用顿号、分隔，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":null,"timeSlots":[]}\n'+
    '严格规则：\n'+
-   '1. steps 只保留本次记录当天（今天）实际已完成或已启动的客观实验操作（如耳标、分组、今日开始干预等），按时间顺序提炼为清晰书面短句；未来某天待执行的日程不要当作今日已完成步骤混入 steps。\n'+
-   '2. 任何主观情绪、口语填充词、时钟时间节点、观察到的实验结果现象以及后续待执行排期的精简提示必须放入 notes，不同要点之间严格用换行符（\\n）分条隔开（每条一行）。\n'+
-   '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、药物、Marker 等，未提及的品牌或货号留空字符串，严禁编造；多个实验分组在 samples 中用顿号（、）分隔。\n'+
-   '4. expType 必须采用「一级大类-简洁二级项」格式（严禁长句或具体病种/药物修饰），优先归入：动物实验（-小鼠/-大鼠/-行为学/-活体成像/-其他动物）、细胞实验（-培养传代/-转染与病毒/-增殖与毒性/-凋亡与周期/-迁移与侵袭/-流式细胞术/-共培养与代谢）、分子实验（-WB/-qPCR/-PCR与克隆/-ELISA/-Co-IP与Pull-down/-ChIP与报告基因/-核酸与蛋白提取）、组织实验（-HE与常规染色/-IHC/-IF与共聚焦/-电镜/-石蜡与冰冻切片）、组学实验（-转录组测序/-单细胞测序/-蛋白与代谢组/-表观与基因组）、微生物实验-培养与药敏、免疫实验-功能与抗体检测、临床样本（-血常规与生化/-样本库处理）、数据分析-生信与统计；若确属纲目之外的新实验，请参照同一粒度自行归纳「一级大类-简洁二级项」（横杠后≤8字）；无法判断则留空串。\n'+
-   '5. schedule（周期计划）严格按日历天（今天 = Day 1）做精确算术推演：第N天 = Day N，某节点X天后 = 该节点天数 + X；固定间隔且指定次数的操作请用 kind:"days" 明确列出数组（如第7天接种，5天后开始每2天PD1干预并测瘤共4次，第4次后隔天收瘤：即 Day 12,14,16,18，第4次后隔天收瘤 = Day 20，days 必须等于最大节点天数 20）。单次实验 schedule 设为 null。';
+   '1. title 必须精简概括（不超过 12 个汉字，如“饮食干预+PD1荷瘤”“GAPDH 蛋白 WB”）。\n'+
+   '2. expTypes 必须是数组！一条记录可能依次包含多个实验（如先做体内小鼠、再取瘤做流式），请按实验流程先后顺序列出全部匹配的类型，严格使用五大类格式：体内实验(-小鼠/-大鼠/-活体成像/-行为学/-其他动物)、体外实验(-WB/-qPCR/-流式/-ELISA/-细胞培养/-转染与病毒/-增殖与凋亡/-共培养与代谢/-IF与共聚焦/-IHC与切片/-Co-IP与ChIP/-核酸蛋白提取)、数据分析(-转录组/-单细胞/-代谢组/-蛋白组/-生信与统计)、临床样本(-IHC/-流式分选/-血常规与生化/-样本库处理)、其他(-微生物与药敏/-电镜与结构/-其他实验)。\n'+
+   '3. steps（完整「实验步骤」）：必须包含原文描述的全部客观实验操作（含今日操作与方案后续给药/检测/取材，保留浓度/剂量/时间/温度/体积等精确参数）。若输入附带标准 Protocol 阶段，请输出 protocolSteps 数组([{"text":"...","source":"user"|"template"}])，已提及的用真实参数标 "user"，未提及的标准阶段保留标 "template"。\n'+
+   '4. notes（「备注」）只放真正无关实验执行步骤的零碎主观情绪/闲聊；能指导实验操作的步骤、周期节点和定时操作绝不放进 notes（若无则输出 ""）。\n'+
+   '5. reagents 提取明确提及的试剂/药物/抗体/耗材，严禁编造品牌货号；samples/device 多项用顿号（、）分隔。\n'+
+   '6. schedule 按记录日期 = Day 1 精确推演，固定间隔定次操作用 kind:"days" 数组，days = 最大节点天数；无多日计划设 null。\n'+
+   '7. timeSlots 拆解24小时日内时段（如“9点起每4小时细胞干预共3次”）为 [{"date":"YYYY-MM-DD","startTime":"09:00","endTime":"09:30","task":"..."}]。';
 
   function METHODS_SYS(lang){
    return lang==='en'
@@ -284,35 +287,67 @@
   '2. 每个字段值必须是纯字符串，严禁使用嵌套对象或数组；看不清或未印出的字段留空字符串。\n'+
   '3. 忽略瓶身手写记号，重点提取印刷体品牌、商品名称、货号（CAT/Cat.No）、批号（LOT/Batch）与规格（Size/浓度）；ocr 仅保留核心标签行（勿抄录地址/网址/二维码说明），确保整体输出简洁完整。';
 
+ async function transcribeAudio(audioBase64){
+  if(!isAsrReady())throw new Error('语音识别服务未开启');
+  const res=await callServer('asr',{audioBase64,mimeType:'audio/wav'});
+  return String(res?.text||'').trim();
+ }
+
  async function organize(raw,baseDate,opts={}){
   const ch=activeChannel(false);
   if(!ch)throw new Error('AI 未配置');
   const normRaw=String(raw||'').replace(/\r\n/g,'\n').trim();
+  const localTypes=typeof inferExperimentTypes==='function'?inferExperimentTypes(raw).expTypes:[];
+  const candTypes=(Array.isArray(opts?.currentTypes)&&opts.currentTypes.length)?opts.currentTypes:localTypes;
+  const proto=window.BenchProtocols?.getProtocolForTypes?.(candTypes)||null;
+  const protocolTemplate=proto?proto.steps.map(s=>s.text):[];
+  const protoKey=protocolTemplate.join('\n');
   const modelKey=ch==='server'?((serverAi.textModel||'server')+'|'+(serverAi.organizeEffort||'auto')):(cfg.baseUrl+'|'+cfg.textModel+'|'+(cfg.organizeEffort||'auto'));
-  const cacheKey=[ORGANIZE_PROMPT_VER,ch,modelKey,baseDate||'',normRaw].join('|');
+  const cacheKey=[ORGANIZE_PROMPT_VER,ch,modelKey,baseDate||'',protoKey,normRaw].join('|');
   if(!opts?.force){
    const cached=readOrgCache(cacheKey);
    if(cached)return JSON.parse(JSON.stringify(cached));
   }
   let data;
   if(ch==='server'){
-   data=await callServer('organize',{raw,baseDate,defaultType:'WB',force:Boolean(opts?.force)});
+   data=await callServer('organize',{raw,baseDate,defaultType:'WB',protocolTemplate,force:Boolean(opts?.force)});
   }else{
+   const userMsg=(baseDate?'记录日期：'+baseDate+'\n':'')+(protocolTemplate.length?'参考标准 Protocol 阶段（请据此生成 protocolSteps）：\n'+protocolTemplate.map((s,i)=>(i+1)+'. '+s).join('\n')+'\n\n':'')+'口述与笔记内容：\n'+raw;
    const reply=await callDirect([
     {role:'system',content:ORGANIZE_SYS},
-    {role:'user',content:(baseDate?'记录日期：'+baseDate+'\n':'')+'口述与笔记内容：\n'+raw}
+    {role:'user',content:userMsg}
    ],{jsonMode:true,temperature:0});
    data=stripJson(reply);
   }
+  const migrate=typeof migrateExpType==='function'?migrateExpType:(x=>String(x||'').trim());
+  const rawTypeArr=Array.isArray(data.expTypes)?data.expTypes.map(x=>migrate(cleanField(x))).filter(Boolean):(cleanField(data.expType)?[migrate(cleanField(data.expType))]:[]);
+  const inferred=typeof inferExperimentTypes==='function'?inferExperimentTypes([rawTypeArr.join(' '),cleanField(data.title),raw].filter(Boolean).join('\n')):inferExperimentType(raw);
+  const expTypes=Array.from(new Set(rawTypeArr.length?rawTypeArr:(inferred.expTypes||[])));
+  const expType=expTypes[0]||'';
+  const type=inferred.legacyType||(['IF','CF','WB'].includes(data.type)?data.type:'');
+
+  let protocolSteps=null;
+  const activeProto=proto||(window.BenchProtocols?.getProtocolForTypes?.(expTypes)||null);
+  if(Array.isArray(data.protocolSteps)&&data.protocolSteps.length){
+   protocolSteps=data.protocolSteps.map(x=>({
+    text:typeof stripLineNumberPrefix==='function'?stripLineNumberPrefix(cleanField(x?.text||x)):cleanField(x?.text||x),
+    source:x?.source==='template'?'template':'user'
+   })).filter(x=>x.text);
+  }
   const stepsArr=Array.isArray(data.steps)?data.steps.map(x=>extractLeafText(x)).filter(Boolean):[];
   const stepsRaw=stepsArr.length?stepsArr:extractLeafText(data.steps);
-  const stepsStr=typeof formatNumberedLines==='function'?formatNumberedLines(stepsRaw):(Array.isArray(stepsRaw)?stepsRaw.join('\n'):stepsRaw);
+  if(!protocolSteps&&activeProto){
+   const rawJoined=Array.isArray(stepsRaw)?stepsRaw.join('\n'):stepsRaw;
+   protocolSteps=window.BenchProtocols.mergeStepsWithProtocol(rawJoined,activeProto);
+  }
+  const stepsStr=protocolSteps
+   ?(typeof formatNumberedLines==='function'?formatNumberedLines(protocolSteps.map(s=>s.text)):protocolSteps.map((s,i)=>(i+1)+'. '+s.text).join('\n'))
+   :(typeof formatNumberedLines==='function'?formatNumberedLines(stepsRaw):(Array.isArray(stepsRaw)?stepsRaw.join('\n'):stepsRaw));
+
   const notesRaw=Array.isArray(data.notes)?data.notes.map(x=>extractLeafText(x)).filter(Boolean).join('\n'):extractLeafText(data.notes);
   const notesStr=typeof formatNumberedLines==='function'?formatNumberedLines(notesRaw):notesRaw;
-  const expRaw=cleanField(data.expType),titleRaw=cleanField(data.title);
-  const inferred=inferExperimentType([expRaw,titleRaw,stepsStr,raw].filter(Boolean).join('\n'));
-  const expType=expRaw||inferred.expType||(['IF','CF'].includes(data.type)?kinds[data.type][1]+' ('+kinds[data.type][0]+')':'');
-  const type=inferred.legacyType||(['IF','CF'].includes(data.type)?data.type:'');
+  let titleRaw=cleanField(data.title);
+  if(titleRaw.length>24)titleRaw=titleRaw.slice(0,22);
   const reagents=Array.isArray(data.reagents)?data.reagents.map(x=>({
    name:cleanField(x?.name),
    brand:cleanField(x?.brand),
@@ -324,16 +359,21 @@
   const schedObj=window.BenchSchedule
    ?(window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)||window.BenchSchedule.parseScheduleFromText(raw,baseDate,titleRaw))
    :null;
+  const aiSlots=window.BenchSchedule?.normalizeTimeSlots?.(data.timeSlots,baseDate)||[];
+  const timeSlots=aiSlots.length?aiSlots:(window.BenchSchedule?.parseTimeSlotsFromText?.(raw,baseDate)||[]);
   const result={
    title:titleRaw,
    expType,
+   expTypes,
    type,
    samples:cleanField(data.samples),
    device:cleanField(data.device),
    steps:stepsStr,
+   protocolSteps,
    notes:notesStr,
    reagents,
-   schedule:schedObj
+   schedule:schedObj,
+   timeSlots
   };
   writeOrgCache(cacheKey,result);
   return JSON.parse(JSON.stringify(result));
@@ -397,13 +437,16 @@
   const confirmedItems=(record.items||[]).filter(x=>x.use).map(x=>({
    name:x.name,brand:x.brand,cat:x.cat,lot:x.lot,actual:x.actual
   }));
+  const userOnlySteps=Array.isArray(record.protocolSteps)&&record.protocolSteps.length
+   ?record.protocolSteps.filter(s=>s.source!=='template').map(s=>s.text).join('\n')
+   :(record.steps||'');
   const facts={
    expType:record.expType||'',
    technique:techNamePair(record).en,
    experimentSummary:record.expSummary?.summaryText||'',
    samples:record.samples||'',
    device:record.device||'',
-   steps:record.steps||'',
+   steps:userOnlySteps,
    reagents:confirmedItems,
    lang:record.lang==='en'?'en':'zh',
    referencePaper:refPaper?{
@@ -683,5 +726,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

@@ -23,10 +23,12 @@
   <div class="listMode" id="listMode" role="tablist" aria-label="实验分组方式">
    <button type="button" data-mode="all" class="on">全部</button>
    <button type="button" data-mode="time">时间</button>
+   <button type="button" data-mode="project">项目</button>
    <button type="button" data-mode="type">类型</button>
   </div>
   <div class="filterBar">
    <select id="filterTime" aria-label="按时间筛选"><option value="all">全部时间</option></select>
+   <select id="filterProject" aria-label="按项目筛选"><option value="all">全部项目</option></select>
    <select id="filterType" aria-label="按实验类型筛选"><option value="all">全部类型</option></select>
   </div>
   <div id="listMeta" class="listMeta" hidden></div>
@@ -60,12 +62,16 @@
     <div class="docHead">
      <input id="title" placeholder="未命名实验" maxlength="120" aria-label="实验标题">
      <div class="metaBar">
+      <button type="button" id="projectPill" class="projectPill" title="点击切换或编辑所属项目"></button>
       <input id="date" type="date" aria-label="记录日期" class="srOnly">
       <button type="button" id="datePill" class="datePill" aria-haspopup="true"></button>
-      <button type="button" id="typeBadge" class="typeBadge" hidden title="点击调整实验分类"></button>
-      <button type="button" id="schedBadge" class="typeBadge schedBadge" hidden title="查看或编辑实验周期计划"></button>
+      <button type="button" id="typeBadge" class="typeBadge srOnly" hidden title="点击调整实验分类"></button>
       <i></i>
       <button type="button" id="del" class="ghostDanger smBtn">删除</button>
+     </div>
+     <div id="typeChipsBar" class="typeChipsBar" aria-label="实验类型标签"></div>
+     <div class="schedRow">
+      <button type="button" id="schedBadge" class="typeBadge schedBadge" hidden title="查看或编辑实验周期计划"></button>
      </div>
     </div>
 
@@ -89,19 +95,45 @@
        <span class="discArrow" aria-hidden="true">›</span>
       </summary>
       <div class="discBody">
-       <div class="propGrid">
-        <label>实验种类<input id="expType" list="expTypeList" placeholder="如：动物实验-小鼠、分子实验-WB"></label>
-        <label>样本或分组<input id="samples" placeholder="样本名称或分组"></label>
-        <label>仪器或软件<input id="device" placeholder="型号或版本"></label>
+       <input id="expType" type="hidden">
+       <div class="propGrid propGrid2">
+        <div class="tagFieldWrap">
+         <div class="tagFieldLabel">样本或分组</div>
+         <div id="samplesTagBox" class="tagField"></div>
+         <input id="samples" type="hidden">
+        </div>
+        <div class="tagFieldWrap">
+         <div class="tagFieldLabel">仪器或软件 <span class="fieldTip">提前预约提醒</span></div>
+         <div id="deviceTagBox" class="tagField"></div>
+         <input id="device" type="hidden">
+        </div>
        </div>
-       <datalist id="expTypeList"></datalist>
-       <label>过程记录<span class="fieldTip">每行一步 · 自动编号</span><textarea id="steps" rows="5" placeholder="整理口述后自动按步编号，也可直接输入（回车自动续编）"></textarea></label>
+       <div class="stepsBlock">
+        <div class="stepsHead">
+         <span class="stepsLabel">实验步骤</span>
+         <span id="protoBadge" class="protoBadge" hidden></span>
+         <i></i>
+         <button type="button" id="protoOpenBtn" class="ghostBtn smBtn" title="查看或上传自定义 Protocol">📋 Protocol</button>
+         <button type="button" id="stepsModeBtn" class="ghostBtn smBtn">✏ 编辑</button>
+         <button type="button" id="copyStepsBtn" class="ghostBtn smBtn">📋 复制</button>
+         <button type="button" id="printStepsBtn" class="ghostBtn smBtn">🖨 打印</button>
+        </div>
+        <div id="stepsRich" class="stepsRich" hidden></div>
+        <textarea id="steps" rows="6" placeholder="整理口述或套用 Protocol 后在此校对，每行一步（回车自动续编）"></textarea>
+        <div id="stepsLegend" class="stepsLegend" hidden>
+         <span><i class="legDot solid"></i>已记录实操</span>
+         <span><i class="legDot tpl"></i>标准 Protocol 待补步骤</span>
+         <span><mark class="hlDose">剂量/浓度</mark></span>
+         <span><mark class="hlTime">时间/温度/条件</mark></span>
+         <span><mark class="hlKey">分组/注意</mark></span>
+        </div>
+       </div>
        <details id="notesBox" class="subDisclosure">
-        <summary>结果与备注 <span class="fieldTip">自动编号 · 不写入 Methods</span></summary>
-        <textarea id="notes" rows="3" placeholder="实验现象、时间节点或下次注意事项（每行一条，自动编号）"></textarea>
+        <summary>备注 <span class="fieldTip">自动编号 · 不写入 Methods</span></summary>
+        <textarea id="notes" rows="2" placeholder="无关实验步骤的随手记、心情备注或额外提醒"></textarea>
        </details>
        <details id="schedBox" class="subDisclosure">
-        <summary>周期计划 <span id="schedSummary" class="fieldTip">未设置多日周期</span></summary>
+        <summary>周期与 24h 日程 <span id="schedSummary" class="fieldTip">未设置多日周期</span></summary>
         <div id="schedEditor" class="schedEditor"></div>
        </details>
       </div>
@@ -186,6 +218,11 @@
  </div>
 </div>
 
+<div id="todayDrawer" class="todayDrawer" hidden></div>
+<button type="button" id="todayFab" class="todayFab" aria-expanded="false">
+ <span class="todayDot" aria-hidden="true"></span>
+ <span id="todayFabLabel">今日实验清单</span>
+</button>
 <div id="dropOverlay" class="dropOverlay" hidden>
  <div class="dropCard">
   <div class="dropTitle">松开即可导入试剂标签照片</div>
@@ -199,6 +236,6 @@
 <dialog id="releaseModal" class="releaseDialog" aria-labelledby="relTitle"></dialog>
 <div role="alert" hidden id="toast"></div>
 <script src="vendor/fflate.js"></script><script src="vendor/qrcode.js"></script><script src="vendor/tesseract.min.js"></script>
-<script src="model.js"></script><script src="schedule.js"></script><script src="pubmed.js"></script><script src="app.js"></script><script src="sync.js"></script><script src="ai.js"></script>
+<script src="model.js"></script><script src="protocols.js"></script><script src="audio.js"></script><script src="schedule.js"></script><script src="pubmed.js"></script><script src="app.js"></script><script src="sync.js"></script><script src="ai.js"></script>
 </body>
 </html>
