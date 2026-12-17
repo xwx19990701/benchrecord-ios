@@ -11,10 +11,10 @@
  };
  const EFFORT_OPTS=[
   ['auto','默认（跟随模型）'],
-  ['none','关闭思考（none · 最快最省）'],
-  ['low','轻度思考（low · 推荐均衡）'],
-  ['high','深度思考（high · 强推理）'],
-  ['max','极限思考（max · 最高精度）']
+  ['none','关闭思考 (none)'],
+  ['low','轻度思考 (low · 推荐)'],
+  ['high','深度思考 (high)'],
+  ['max','极限思考 (max)']
  ];
  const normalizeEffort=v=>['auto','none','low','high','max'].includes(String(v||'').trim().toLowerCase())?String(v).trim().toLowerCase():'auto';
  let cfg=loadCfg();
@@ -471,12 +471,26 @@
    $('inside').innerHTML='<p class="errText">'+esc(err.message||'无权访问或登录已过期')+'</p>';
    return;
   }
-  const curPreset=cur.preset||'zhipu';
+  const curPreset=(cur.baseUrl||'').includes('deepseek.com')&&cur.textModel==='deepseek-v4-pro'?'deepseek_pro':(cur.preset||'zhipu');
   const curOrgEffort=normalizeEffort(cur.organizeEffort);
   const curMethEffort=normalizeEffort(cur.methodsEffort);
   let savedPreset=curPreset,savedBaseUrl=cur.baseUrl||'';
   const presetOpts=Object.entries(PRESETS).map(([k,v])=>'<option value="'+k+'"'+(curPreset===k?' selected':'')+'>'+esc(v.label)+'</option>').join('');
   const buildEffortOpts=(sel)=>EFFORT_OPTS.map(([k,label])=>'<option value="'+k+'"'+(sel===k?' selected':'')+'>'+esc(label)+'</option>').join('');
+  const TEXT_CHIPS=[
+   ['deepseek-flash','deepseek-flash（推荐）'],
+   ['deepseek-v4-pro','deepseek-v4-pro（旗舰）'],
+   ['deepseek-chat','deepseek-chat（旧版）'],
+   ['glm-4-flash','glm-4-flash'],
+   ['qwen-plus','qwen-plus']
+  ];
+  const VISION_CHIPS=[
+   ['deepseek-flash','deepseek-flash（推荐）'],
+   ['glm-4v-flash','glm-4v-flash'],
+   ['qwen-vl-max','qwen-vl-max'],
+   ['','关闭识图']
+  ];
+  const renderChips=(list,target)=>list.map(([val,label])=>'<button type="button" class="modelChip" data-target="'+target+'" data-val="'+esc(val)+'">'+esc(label)+'</button>').join('');
   const formatSummary=(d)=>{
    if(!d?.hasKey)return '尚未保存 API Key';
    const o=normalizeEffort(d.organizeEffort),m=normalizeEffort(d.methodsEffort);
@@ -489,10 +503,10 @@
    '<form id="devAiForm" style="margin-top:10px">'+
    '<label>模型服务商<select id="devPreset">'+presetOpts+'</select></label>'+
    '<label>开发者 API Key<span id="devKeyMask">'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'</span><input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
-   '<label>文本整理 / Methods 模型<input id="devText" list="devTextOptions" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-flash、deepseek-v4-pro 或 glm-4-flash"></label>'+
-   '<datalist id="devTextOptions"><option value="deepseek-flash"><option value="deepseek-v4-pro"><option value="deepseek-chat"><option value="glm-4-flash"><option value="qwen-plus"></datalist>'+
-   '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" list="devVisionOptions" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
-   '<datalist id="devVisionOptions"><option value="deepseek-flash"><option value="glm-4v-flash"><option value="qwen-vl-max"></datalist>'+
+   '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-flash、deepseek-v4-pro 或 glm-4-flash"></label>'+
+   '<div id="devTextChips" class="modelChips" role="group" aria-label="文本模型快捷选择">'+renderChips(TEXT_CHIPS,'devText')+'</div>'+
+   '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
+   '<div id="devVisionChips" class="modelChips" role="group" aria-label="识图模型快捷选择">'+renderChips(VISION_CHIPS,'devVision')+'</div>'+
    '<div class="effortGrid">'+
     '<label>整理记录 / 识图思考强度<select id="devOrganizeEffort">'+buildEffortOpts(curOrgEffort)+'</select></label>'+
     '<label>Methods / 文献思考强度<select id="devMethodsEffort">'+buildEffortOpts(curMethEffort)+'</select></label>'+
@@ -506,10 +520,31 @@
    '<div class="row"><button type="button" id="devTestBtn">测试连接</button><button type="submit" id="devSaveBtn" class="primary pillBtn" style="flex:1">保存并全站生效</button></div>'+
    '</form>';
 
+  const syncChipActive=()=>{
+   const tv=$('devText')?.value.trim()||'';
+   const vv=$('devVision')?.value.trim()||'';
+   for(const b of $('inside').querySelectorAll('.modelChip')){
+    const curVal=b.dataset.target==='devText'?tv:vv;
+    b.classList.toggle('on',curVal===(b.dataset.val||''));
+   }
+  };
+  syncChipActive();
+  for(const wrapId of ['devTextChips','devVisionChips']){
+   $(wrapId)?.addEventListener('click',e=>{
+    const b=e.target.closest('.modelChip');if(!b)return;
+    const inp=$(b.dataset.target);if(!inp)return;
+    inp.value=b.dataset.val||'';
+    syncChipActive();
+   });
+  }
+  if($('devText'))$('devText').oninput=syncChipActive;
+  if($('devVision'))$('devVision').oninput=syncChipActive;
+
   $('devPreset').onchange=()=>{
    const p=PRESETS[$('devPreset').value];
    if(!p||$('devPreset').value==='custom')return;
    $('devUrl').value=p.url;$('devText').value=p.text;$('devVision').value=p.vision;
+   syncChipActive();
    if(savedBaseUrl&&p.url!==savedBaseUrl&&!$('devKey').value.trim()){
     $('devKey').placeholder='已切换服务商，请粘贴新服务商的 API Key';
     if($('devMsg')){$('devMsg').className='syncStatus';$('devMsg').textContent='提示：已切换模型服务商，请粘贴对应的新 API Key 后再测试或保存。';}

@@ -1222,6 +1222,20 @@ label input, label textarea {
   font-weight: 400;
 }
 
+label select {
+  display: block;
+  width: 100%;
+  margin: 5px 0 12px;
+  padding: 8px 11px;
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  color: var(--ink);
+  font-weight: 400;
+  min-width: 0;
+}
+
 input:focus, select:focus, textarea:focus, button:focus-visible {
   outline: none;
   border-color: var(--accent-line);
@@ -1509,6 +1523,41 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+.effortGrid > label {
+  min-width: 0;
+}
+
+.modelChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 12px;
+}
+
+.modelChip {
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.modelChip:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: #ecece8;
+}
+
+.modelChip.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+  font-weight: 550;
 }
 
 .colorSwatches {
