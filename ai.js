@@ -2,14 +2,23 @@
 (function(){
  const CFG_KEY='bench.ai.cfg';
  const PRESETS={
-  deepseek:{label:'DeepSeek（deepseek-chat + deepseek-flash 识图）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-chat',vision:'deepseek-flash'},
+  deepseek:{label:'DeepSeek V4 Flash（deepseek-flash 文本+识图）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-flash',vision:'deepseek-flash'},
+  deepseek_pro:{label:'DeepSeek V4 Pro（deepseek-v4-pro 旗舰推理 + flash 识图）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-v4-pro',vision:'deepseek-flash'},
   zhipu:{label:'智谱 BigModel（glm-4-flash + glm-4v-flash）',url:'https://open.bigmodel.cn/api/paas/v4/chat/completions',text:'glm-4-flash',vision:'glm-4v-flash'},
   dashscope:{label:'阿里云百炼（通义千问 Qwen）',url:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',text:'qwen-plus',vision:'qwen-vl-max'},
   siliconflow:{label:'硅基流动 SiliconFlow',url:'https://api.siliconflow.cn/v1/chat/completions',text:'Qwen/Qwen2.5-72B-Instruct',vision:'Qwen/Qwen2.5-VL-72B-Instruct'},
   custom:{label:'自定义 OpenAI 兼容接口',url:'',text:'',vision:''}
  };
+ const EFFORT_OPTS=[
+  ['auto','默认（跟随模型）'],
+  ['none','关闭思考（none · 最快最省）'],
+  ['low','轻度思考（low · 推荐均衡）'],
+  ['high','深度思考（high · 强推理）'],
+  ['max','极限思考（max · 最高精度）']
+ ];
+ const normalizeEffort=v=>['auto','none','low','high','max'].includes(String(v||'').trim().toLowerCase())?String(v).trim().toLowerCase():'auto';
  let cfg=loadCfg();
- let serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
+ let serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
 
  function loadCfg(){
   const def={mode:'auto',preset:'zhipu',baseUrl:PRESETS.zhipu.url,apiKey:'',textModel:PRESETS.zhipu.text,visionModel:PRESETS.zhipu.vision};
@@ -155,15 +164,15 @@
  async function checkServerAi(){
   const srv=window.BenchSync?.getServerInfo?.();
   if(!srv||typeof srv.url!=='string'||!srv.token){
-   serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
+   serverAi={checked:false,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
    updateAiChrome();
    return serverAi;
   }
   try{
    const res=await window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op:'status'});
-   serverAi={checked:true,ok:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||'',isAdmin:!!res.isAdmin};
+   serverAi={checked:true,ok:true,enabled:!!res.enabled,vision:!!res.vision,textModel:res.textModel||'',visionModel:res.visionModel||'',organizeEffort:normalizeEffort(res.organizeEffort),methodsEffort:normalizeEffort(res.methodsEffort),isAdmin:!!res.isAdmin};
   }catch{
-   serverAi={checked:true,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',isAdmin:false};
+   serverAi={checked:true,ok:false,enabled:false,vision:false,textModel:'',visionModel:'',organizeEffort:'auto',methodsEffort:'auto',isAdmin:false};
   }
   updateAiChrome();
   return serverAi;
@@ -184,14 +193,22 @@
   btn.classList.toggle('aiOn',on);
  }
 
- async function callDirect(messages,{model,temperature=0,maxTokens=2000,jsonMode=false}={}){
+ async function callDirect(messages,{model,temperature=0,maxTokens=2000,jsonMode=false,reasoningEffort='auto'}={}){
   const headers={'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey};
-  const sendBody=async(strictParams)=>{
-   const body={model:model||cfg.textModel,messages,temperature,max_tokens:maxTokens};
-   if(strictParams){
-    body.top_p=1;
-    body.seed=42;
+  const effort=normalizeEffort(reasoningEffort);
+  const effectiveMax=effort==='max'?Math.max(maxTokens,8192):effort==='high'?Math.max(maxTokens,5000):effort==='low'?Math.max(maxTokens,3200):maxTokens;
+  const sendBody=async(level)=>{
+   const body={model:model||cfg.textModel,messages,max_tokens:effectiveMax};
+   if(level===0||effort==='auto'||effort==='none')body.temperature=temperature;
+   if(level===2){
+    if(effort==='auto'||effort==='none'){body.top_p=1;body.seed=42;}
     if(jsonMode)body.response_format={type:'json_object'};
+    if(effort!=='auto'){
+     body.reasoning_effort=effort;
+     if(String(cfg.baseUrl||'').includes('deepseek.com'))body.thinking={type:effort==='none'?'disabled':'enabled'};
+    }
+   }else if(level===1&&effort!=='auto'){
+    body.reasoning_effort=effort;
    }
    if(window.BenchSync?.isLoopbackWin?.()){
     return window.BenchSync.postJson('/api/proxy',{'Content-Type':'application/json'},{url:cfg.baseUrl,headers,body:JSON.stringify(body)});
@@ -200,10 +217,11 @@
   };
   let res;
   try{
-   res=await sendBody(true);
+   res=await sendBody(2);
   }catch(err){
-   if(err?.status===400)res=await sendBody(false);
-   else throw err;
+   if(err?.status===400){
+    try{res=await sendBody(1);}catch(e2){if(e2?.status===400)res=await sendBody(0);else throw e2;}
+   }else throw err;
   }
   const content=res?.choices?.[0]?.message?.content;
   if(!content)throw new Error('模型未返回有效内容');
@@ -270,7 +288,7 @@
   const ch=activeChannel(false);
   if(!ch)throw new Error('AI 未配置');
   const normRaw=String(raw||'').replace(/\r\n/g,'\n').trim();
-  const modelKey=ch==='server'?(serverAi.textModel||'server'):(cfg.baseUrl+'|'+cfg.textModel);
+  const modelKey=ch==='server'?((serverAi.textModel||'server')+'|'+(serverAi.organizeEffort||'auto')):(cfg.baseUrl+'|'+cfg.textModel+'|'+(cfg.organizeEffort||'auto'));
   const cacheKey=[ORGANIZE_PROMPT_VER,ch,modelKey,baseDate||'',normRaw].join('|');
   if(!opts?.force){
    const cached=readOrgCache(cacheKey);
@@ -454,16 +472,32 @@
    return;
   }
   const curPreset=cur.preset||'zhipu';
+  const curOrgEffort=normalizeEffort(cur.organizeEffort);
+  const curMethEffort=normalizeEffort(cur.methodsEffort);
   let savedPreset=curPreset,savedBaseUrl=cur.baseUrl||'';
   const presetOpts=Object.entries(PRESETS).map(([k,v])=>'<option value="'+k+'"'+(curPreset===k?' selected':'')+'>'+esc(v.label)+'</option>').join('');
+  const buildEffortOpts=(sel)=>EFFORT_OPTS.map(([k,label])=>'<option value="'+k+'"'+(sel===k?' selected':'')+'>'+esc(label)+'</option>').join('');
+  const formatSummary=(d)=>{
+   if(!d?.hasKey)return '尚未保存 API Key';
+   const o=normalizeEffort(d.organizeEffort),m=normalizeEffort(d.methodsEffort);
+   const eff=(o!=='auto'||m!=='auto')?(' · 思考强度：整理 '+o+' / Methods '+m):'';
+   return esc(d.textModel||'')+(d.visionModel?' · 识图：'+esc(d.visionModel):'（未开识图）')+esc(eff);
+  };
   $('inside').innerHTML=
-   '<div class="syncCard"><p id="devActiveLine" class="syncStatus" style="margin:0"><b>当前全站生效模型：</b>'+(cur.hasKey?(esc(cur.textModel)+(cur.visionModel?' · 识图：'+esc(cur.visionModel):'（未开识图）')):'尚未保存 API Key')+'</p>'+
+   '<div class="syncCard"><p id="devActiveLine" class="syncStatus" style="margin:0"><b>当前全站生效模型：</b>'+formatSummary(cur)+'</p>'+
    '<p class="sub" style="margin:4px 0 0">仅你的开发者账号可见并可更改此设置；其余用户登录后自动共享使用你的模型额度。</p></div>'+
    '<form id="devAiForm" style="margin-top:10px">'+
    '<label>模型服务商<select id="devPreset">'+presetOpts+'</select></label>'+
    '<label>开发者 API Key<span id="devKeyMask">'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'</span><input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
-   '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-chat 或 glm-4-flash"></label>'+
-   '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
+   '<label>文本整理 / Methods 模型<input id="devText" list="devTextOptions" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-flash、deepseek-v4-pro 或 glm-4-flash"></label>'+
+   '<datalist id="devTextOptions"><option value="deepseek-flash"><option value="deepseek-v4-pro"><option value="deepseek-chat"><option value="glm-4-flash"><option value="qwen-plus"></datalist>'+
+   '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" list="devVisionOptions" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
+   '<datalist id="devVisionOptions"><option value="deepseek-flash"><option value="glm-4v-flash"><option value="qwen-vl-max"></datalist>'+
+   '<div class="effortGrid">'+
+    '<label>整理记录 / 识图思考强度<select id="devOrganizeEffort">'+buildEffortOpts(curOrgEffort)+'</select></label>'+
+    '<label>Methods / 文献思考强度<select id="devMethodsEffort">'+buildEffortOpts(curMethEffort)+'</select></label>'+
+   '</div>'+
+   '<p class="sub" style="margin:-2px 0 8px">适用于 DeepSeek V4（<code>deepseek-flash</code> / <code>deepseek-v4-pro</code>）等支持思考强度的模型；不支持该参数的旧模型会自动兼容忽略。</p>'+
    '<details class="pwBox"><summary>高级：接口地址与每用户每小时上限</summary>'+
    '<label>Chat Completions 地址<input id="devUrl" required value="'+esc(cur.baseUrl||'')+'" placeholder="https://.../chat/completions"></label>'+
    '<label>单账号每小时调用上限<input type="number" id="devLimit" min="1" max="2000" value="'+esc(cur.hourlyLimit||80)+'"></label>'+
@@ -476,9 +510,11 @@
    const p=PRESETS[$('devPreset').value];
    if(!p||$('devPreset').value==='custom')return;
    $('devUrl').value=p.url;$('devText').value=p.text;$('devVision').value=p.vision;
-   if($('devPreset').value!==savedPreset&&!$('devKey').value.trim()){
+   if(savedBaseUrl&&p.url!==savedBaseUrl&&!$('devKey').value.trim()){
     $('devKey').placeholder='已切换服务商，请粘贴新服务商的 API Key';
     if($('devMsg')){$('devMsg').className='syncStatus';$('devMsg').textContent='提示：已切换模型服务商，请粘贴对应的新 API Key 后再测试或保存。';}
+   }else if($('devMsg')?.textContent?.includes('请粘贴对应的新 API Key')){
+    $('devMsg').textContent='';
    }
   };
   const readDev=()=>({
@@ -487,6 +523,8 @@
    apiKey:$('devKey').value.trim(),
    textModel:$('devText').value.trim(),
    visionModel:$('devVision').value.trim(),
+   organizeEffort:$('devOrganizeEffort')?.value||'auto',
+   methodsEffort:$('devMethodsEffort')?.value||'auto',
    hourlyLimit:Number($('devLimit').value)||80
   });
   const needNewKey=()=>Boolean(savedBaseUrl&&$('devUrl').value.trim()!==savedBaseUrl&&!$('devKey').value.trim());
@@ -511,7 +549,7 @@
     savedPreset=saved?.preset||$('devPreset').value;
     savedBaseUrl=saved?.baseUrl||$('devUrl').value.trim();
     if($('devActiveLine')){
-     $('devActiveLine').innerHTML='<b>当前全站生效模型：</b>'+(saved?.hasKey?(esc(saved.textModel||'')+(saved.visionModel?' · 识图：'+esc(saved.visionModel):'（未开识图）')):'尚未保存 API Key');
+     $('devActiveLine').innerHTML='<b>当前全站生效模型：</b>'+formatSummary(saved);
     }
     if($('devKey')){$('devKey').value='';$('devKey').placeholder=saved?.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key';}
     if($('devKeyMask'))$('devKeyMask').textContent=saved?.keyMask?'（当前已存：'+saved.keyMask+'，留空沿用）':'';

@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.6.0';
+const APP_VERSION='2.6.1';
 const APP_CHANGELOG=[
+ ['v2.6.1',['「开发者 AI 设置」新增 DeepSeek V4 Flash / V4 Pro 预设、模型快捷候选，以及按「整理记录/识图」与「Methods/文献」分设思考强度（none / low / high / max）开关']],
  ['v2.6.0',['彻底解决反复点击「整理记录」结果漂移的问题：全链路锁定 temperature=0 与结构化 JSON 输出，新增同文哈希确定性缓存，重复点击结果 100% 稳定一致','已登录账号遇到云端 AI 波动时不再静默回退本机正则覆盖原有详情与周期；自动修正多日实验周期总天数并支持试剂名称去重（如 PD-1 与 PD1）']],
  ['v2.5.2',['「过程记录」与「结果与备注」支持每行/每步自动编号（1. 2. 3.），支持回车自动续编、增删行自动重排与旧记录自动整齐展示']],
  ['v2.5.1',['「更多」菜单新增「清空所有实验记录」功能，支持一键备份 JSON 并二次输入确认后同步清空本机与云端记录（其他账号数据完全隔离不受影响）']],
@@ -1860,7 +1861,9 @@ function openMoreMenu(){
  const addSep=()=>{const d=document.createElement('div');d.className='moreSep';m.append(d);};
  addRow('moreGuide','📖','用户指南','4 步快速上手与功能介绍',openUserGuideModal);
  if(canConfigAi){
-  const modelSub=srvAi.enabled&&srvAi.textModel?('当前生效：'+srvAi.textModel+(srvAi.visionModel?' + '+srvAi.visionModel:'')):'配置全站共享 AI 模型与密钥';
+  const eff=(srvAi.organizeEffort&&srvAi.organizeEffort!=='auto')||(srvAi.methodsEffort&&srvAi.methodsEffort!=='auto')
+   ?(' · 思考 '+[srvAi.organizeEffort||'auto',srvAi.methodsEffort||'auto'].join('/')):'';
+  const modelSub=srvAi.enabled&&srvAi.textModel?('当前生效：'+srvAi.textModel+(srvAi.visionModel?' + '+srvAi.visionModel:'')+eff):'配置全站共享 AI 模型与密钥';
   addRow('moreDevAi','⚙',isWinHost?'AI 模型设置':'开发者 AI 设置',modelSub,()=>window.BenchAI?.openAiModal?.());
  }
  if(window.BenchAI?.isAdmin?.()){
