@@ -61,23 +61,43 @@
    <section class="canvas">
     <div class="docHead">
      <input id="title" placeholder="未命名实验" maxlength="120" aria-label="实验标题">
-     <div class="metaBar">
-      <button type="button" id="projectPill" class="projectPill" title="点击切换或编辑所属项目"></button>
-      <input id="date" type="date" aria-label="记录日期" class="srOnly">
-      <button type="button" id="datePill" class="datePill" aria-haspopup="true"></button>
-      <button type="button" id="typeBadge" class="typeBadge srOnly" hidden title="点击调整实验分类"></button>
-      <i></i>
-      <button type="button" id="del" class="ghostDanger smBtn">删除</button>
-     </div>
-     <div id="typeChipsBar" class="typeChipsBar" aria-label="实验类型标签"></div>
-     <div class="schedRow">
-      <button type="button" id="schedBadge" class="typeBadge schedBadge" hidden title="查看或编辑实验周期计划"></button>
+     <div class="docProps">
+      <div class="propRow propRowTop">
+       <div class="propGroup">
+        <span class="propItem">
+         <span class="propLbl">项目</span>
+         <button type="button" id="projectPill" class="propValBtn projectPill" title="点击切换或编辑所属项目"></button>
+        </span>
+        <span class="propVDiv" aria-hidden="true"></span>
+        <span class="propItem">
+         <span class="propLbl">日期</span>
+         <input id="date" type="date" aria-label="记录日期" class="srOnly">
+         <button type="button" id="datePill" class="propValBtn datePill" aria-haspopup="true"></button>
+        </span>
+       </div>
+       <button type="button" id="typeBadge" class="typeBadge srOnly" hidden title="点击调整实验分类"></button>
+       <button type="button" id="del" class="ghostDanger smBtn propDelBtn">删除</button>
+      </div>
+      <div class="propRow">
+       <span class="propLbl">类型</span>
+       <div id="typeChipsBar" class="typeChipsBar" aria-label="实验类型标签"></div>
+      </div>
+      <div id="schedRow" class="propRow schedRow" hidden>
+       <span class="propLbl">周期</span>
+       <button type="button" id="schedBadge" class="schedBadge" hidden title="查看或编辑实验周期计划"></button>
+      </div>
      </div>
     </div>
 
     <div id="entry">
      <section class="composer">
       <textarea id="raw" rows="4" placeholder="口述或记录今天的实验过程…&#10;例如：今天做了 WB，样本 A1/A2，12% 分离胶、PVDF 膜、兔抗 GAPDH 1:1000…"></textarea>
+      <div id="liveDictationBar" class="liveDictationBar" hidden>
+       <span class="liveDot" aria-hidden="true"></span>
+       <span id="liveDictationTime" class="liveTime">00:00</span>
+       <span class="liveMeterWrap" aria-hidden="true"><i id="liveMeterBar"></i></span>
+       <span id="liveDictationStatus" class="liveStatus">正在聆听 · 停顿自动实时转写</span>
+      </div>
       <div class="composerBar">
        <button id="speak" class="ghostBtn smBtn">🎙 口述</button>
        <button type="button" id="quickPhoto" class="ghostBtn smBtn">📷 传图</button>

@@ -160,5 +160,80 @@
   return {stop,cancel};
  }
 
- window.BenchAudio={isSupported,startRecording};
+ async function startLiveStream(opts={}){
+  if(!isSupported())throw new Error('当前浏览器不支持麦克风录音');
+  const maxSec=Math.max(10,Math.min(240,Number(opts.maxSec)||180));
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+  const Ctx=window.AudioContext||window.webkitAudioContext;
+  const ctx=new Ctx();
+  if(ctx.state==='suspended')await ctx.resume().catch(()=>{});
+  const sampleRate=ctx.sampleRate||44100;
+  const src=ctx.createMediaStreamSource(stream);
+  const proc=ctx.createScriptProcessor(4096,1,1);
+  const zeroGain=ctx.createGain();
+  zeroGain.gain.value=0;
+  src.connect(proc);
+  proc.connect(zeroGain);
+  zeroGain.connect(ctx.destination);
+
+  let segChunks=[],segFrames=0,hasSpeech=false,lastSpeechAt=Date.now(),segStartAt=Date.now();
+  const startedAt=Date.now();
+  let stopped=false,tickTimer=null,maxTimer=null;
+
+  const flushSegment=(minSec=0.35)=>{
+   const dur=segFrames/sampleRate;
+   const had=hasSpeech;
+   const copied=segChunks;
+   segChunks=[];segFrames=0;hasSpeech=false;segStartAt=Date.now();lastSpeechAt=segStartAt;
+   if(!had||dur<minSec||!copied.length)return;
+   const total=copied.reduce((a,b)=>a+b.length,0);
+   const merged=new Float32Array(total);
+   let pos=0;for(const c of copied){merged.set(c,pos);pos+=c.length;}
+   const mono=resampleLinear(merged,sampleRate,16000);
+   const wav=encodeWav16kMono(mono,16000);
+   if(typeof opts.onChunk==='function'){
+    opts.onChunk({base64:bytesToBase64(wav),bytes:wav.byteLength,durationSec:dur});
+   }
+  };
+
+  proc.onaudioprocess=e=>{
+   if(stopped)return;
+   const data=e.inputBuffer.getChannelData(0);
+   let sumSq=0;
+   for(let i=0;i<data.length;i++)sumSq+=data[i]*data[i];
+   const rms=Math.sqrt(sumSq/data.length);
+   const now=Date.now();
+   if(rms>0.011){hasSpeech=true;lastSpeechAt=now;}
+   if(typeof opts.onLevel==='function')opts.onLevel(rms,Math.round((now-startedAt)/1000));
+   segChunks.push(new Float32Array(data));
+   segFrames+=data.length;
+   const segDur=segFrames/sampleRate;
+   const silenceMs=now-lastSpeechAt;
+   if(hasSpeech&&((segDur>=1.4&&silenceMs>=750)||segDur>=7.5)){
+    flushSegment(0.45);
+   }else if(!hasSpeech&&segDur>=10){
+    segChunks=[];segFrames=0;segStartAt=now;
+   }
+  };
+
+  tickTimer=setInterval(()=>{
+   if(!stopped&&typeof opts.onLevel==='function')opts.onLevel(0,Math.round((Date.now()-startedAt)/1000));
+  },500);
+
+  const stop=async()=>{
+   if(stopped)return;
+   stopped=true;
+   clearInterval(tickTimer);
+   clearTimeout(maxTimer);
+   try{proc.disconnect();src.disconnect();zeroGain.disconnect();}catch{}
+   try{for(const t of stream.getTracks())t.stop();}catch{}
+   try{await ctx.close();}catch{}
+   flushSegment(0.32);
+  };
+
+  maxTimer=setTimeout(()=>{if(!stopped&&typeof opts.onAutoStop==='function')opts.onAutoStop();},maxSec*1000);
+  return {stop,isStopped:()=>stopped};
+ }
+
+ window.BenchAudio={isSupported,startRecording,startLiveStream};
 })();

@@ -1,6 +1,13 @@
 'use strict';
-const APP_VERSION='3.0.0';
+const APP_VERSION='3.1.0';
 const APP_CHANGELOG=[
+ ['v3.1.0',[
+  '修复部分记录点击「整理记录」出现“AI 未返回有效内容”的问题：大幅放宽 DeepSeek V4（deepseek-flash / deepseek-v4-pro）思考模式的 max_tokens 预算，并内置空正文自动降级自愈重试；同时强力约束多日周期（如 21 天动物实验）必须按时间顺序列全所有后续步骤进「实验步骤」，严禁混入「备注」',
+  '「项目」视图同步升级为 4 级递进树（各项目 → 五大类 → 具体类型 → 实验记录），与「类型」视图对称互嵌，分类逻辑彻底对齐',
+  '头部 Meta 区 Aesthetics 重构：升级为 Notion / Linear 风格的结构化极简属性卡片（项目 · 日期 · 类型 · 周期对齐分栏 + 单色极简矢量图标）',
+  'AI 口述升级为「实时边说边转写」：说话停顿或满 7.5 秒自动流式切片调用 DeepSeek ASR，实时一边讲一边把高精度文字写进记录框（附音量脉动条与计时）',
+  '「数据备份与导入」新增 Markdown (.md) 导入恢复：支持导入全本或单条结构化 .md 备份，完整还原项目、类型、周期、24h 时段、Protocol 步骤与试剂清单'
+ ]],
  ['v3.0.0',[
   '左侧导航与筛选全面重构：新增「项目」维度（全部 / 时间 / 项目 / 类型）与三列联动筛选（全部时间 / 全部项目 / 全部类型）；「项目」按 3 级递进、「类型」统一归入五大类（体内实验 / 体外实验 / 数据分析 / 临床样本 / 其他）并升级为 4 级精准归档树',
   '头部 Meta 区重排：支持项目胶囊随时切换/重命名，多实验类型胶囊自由增删（同一口述涵盖体内造模+流式等多流程时一次标记并按先后排序），周期徽章精简为单行摘要',
@@ -594,18 +601,23 @@ function list(target='list',q=$('search').value,opts={}){
   return;
  }
  if(mode==='project'){
-  // Level 1: Project -> Level 2: Experiment Type -> Level 3: Records
+  // Level 1: Project -> Level 2: Major 5 Cats -> Level 3: Subtype -> Level 4: Records
   const projMap=new Map();
   for(const a of filtered){
    const p=recordProject(a);
-   if(!projMap.has(p))projMap.set(p,{ids:new Set(),types:new Map()});
+   if(!projMap.has(p))projMap.set(p,{ids:new Set(),majors:new Map()});
    const pe=projMap.get(p);
    pe.ids.add(a.id);
    const tps=recordTypes(a);
    const listT=tps.length?tps:['未分类实验'];
-   for(const t of listT){
-    if(!pe.types.has(t))pe.types.set(t,[]);
-    if(!pe.types.get(t).some(x=>x.id===a.id))pe.types.get(t).push(a);
+   for(const rawT of listT){
+    const {major,sub}=rawT==='未分类实验'?{major:'未分类实验',sub:'未分类实验'}:splitTypeStr(rawT);
+    if(!pe.majors.has(major))pe.majors.set(major,{ids:new Set(),subs:new Map()});
+    const mEntry=pe.majors.get(major);
+    mEntry.ids.add(a.id);
+    const subKey=sub||'未分类实验';
+    if(!mEntry.subs.has(subKey))mEntry.subs.set(subKey,[]);
+    if(!mEntry.subs.get(subKey).some(x=>x.id===a.id))mEntry.subs.get(subKey).push(a);
    }
   }
   const sortedProjs=Array.from(projMap.keys()).sort((a,b)=>a==='项目A'?-1:(b==='项目A'?1:a.localeCompare(b,'zh-CN')));
@@ -616,14 +628,35 @@ function list(target='list',q=$('search').value,opts={}){
    det1.open=forceOpen||!collapsedGroups.has(pKey);
    det1.ontoggle=()=>{if(forceOpen)return;if(det1.open)collapsedGroups.delete(pKey);else collapsedGroups.add(pKey);};
    det1.append(makeGroupSummary(proj,pe.ids.size));
-   const sortedTypes=Array.from(pe.types.entries()).sort((x,y)=>y[1].length-x[1].length||x[0].localeCompare(y[0],'zh-CN'));
-   for(const [tpName,rows] of sortedTypes){
+   for(const major of sortMajorNames(Array.from(pe.majors.keys()))){
+    const mEntry=pe.majors.get(major);
     const det2=document.createElement('details');det2.className='listGroup listSubGroup';
-    const psKey='projsub:'+proj+'::'+tpName;
-    det2.open=forceOpen||!collapsedGroups.has(psKey);
-    det2.ontoggle=()=>{if(forceOpen)return;if(det2.open)collapsedGroups.delete(psKey);else collapsedGroups.add(psKey);};
-    det2.append(makeGroupSummary(tpName,rows.length));
-    for(const a of rows)det2.append(makeTile(a,isMain));
+    const pmKey='projL2:'+proj+'::'+major;
+    det2.open=forceOpen||expandedTypeGroups.has(pmKey);
+    det2.ontoggle=()=>{
+     if(forceOpen)return;
+     if(det2.open)expandedTypeGroups.add(pmKey);else expandedTypeGroups.delete(pmKey);
+     saveExpandedTypes();
+    };
+    det2.append(makeGroupSummary(major,mEntry.ids.size));
+    if(major==='未分类实验'){
+     for(const rows of mEntry.subs.values())for(const a of rows)det2.append(makeTile(a,isMain));
+    }else{
+     const sortedSubs=Array.from(mEntry.subs.entries()).sort((x,y)=>y[1].length-x[1].length||x[0].localeCompare(y[0],'zh-CN'));
+     for(const [tpName,rows] of sortedSubs){
+      const det3=document.createElement('details');det3.className='listGroup listSubGroup2';
+      const psKey='projL3:'+proj+'::'+major+'::'+tpName;
+      det3.open=forceOpen||expandedTypeGroups.has(psKey);
+      det3.ontoggle=()=>{
+       if(forceOpen)return;
+       if(det3.open)expandedTypeGroups.add(psKey);else expandedTypeGroups.delete(psKey);
+       saveExpandedTypes();
+      };
+      det3.append(makeGroupSummary(tpName,rows.length));
+      for(const a of rows)det3.append(makeTile(a,isMain));
+      det2.append(det3);
+     }
+    }
     det1.append(det2);
    }
    el.append(det1);
@@ -759,7 +792,7 @@ function knownProjects(){
 }
 function updateProjectPill(){
  const p=$('projectPill');if(!p||!r)return;
- p.innerHTML='<span aria-hidden="true">📁</span><span>'+esc(recordProject(r))+'</span><span class="dateCaret" aria-hidden="true">▾</span>';
+ p.innerHTML='<svg class="propSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.4 1.5H12.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5V4.5z"/></svg><span>'+esc(recordProject(r))+'</span><span class="dateCaret" aria-hidden="true">▾</span>';
 }
 async function openProjectModal(){
  if(!r)return;
@@ -853,7 +886,7 @@ function renderTypeChips(){
   bar.append(chip);
  });
  const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='typeAddBtn';
- addBtn.textContent=tps.length?'＋ 类型':'＋ 选择实验类型（支持多选）';
+ addBtn.textContent=tps.length?'＋ 添加':'＋ 选择实验类型';
  addBtn.onclick=openTypePicker;
  bar.append(addBtn);
 }
@@ -907,7 +940,7 @@ function updateDatePill(){
  const p=$('datePill');if(!p||!r)return;
  const d=(r.date||todayIso()).slice(0,10);
  const wd=window.BenchSchedule?.weekdayZh?.(d)||'';
- p.innerHTML='<span class="dateIcon" aria-hidden="true">📅</span><span>'+esc(d)+(wd?' · '+esc(wd):'')+'</span><span class="dateCaret" aria-hidden="true">▾</span>';
+ p.innerHTML='<svg class="propSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.2" y="3" width="11.6" height="10.8" rx="1.8"/><path d="M2.2 6.5h11.6M5.3 1.8v2.2M10.7 1.8v2.2"/></svg><span>'+esc(d)+(wd?' · '+esc(wd):'')+'</span><span class="dateCaret" aria-hidden="true">▾</span>';
 }
 function closeDatePopover(){
  const pop=$('datePopover');
@@ -1031,19 +1064,20 @@ function hexRgba(hex,alpha){
 function updateScheduleMetaText(){
  const sched=r?.schedule||null;
  const slots=Array.isArray(r?.timeSlots)?r.timeSlots:[];
- const badge=$('schedBadge'),sumEl=$('schedSummary');
+ const badge=$('schedBadge'),row=$('schedRow'),sumEl=$('schedSummary');
+ const show=Boolean(sched||slots.length);
+ if(row)row.hidden=!show;
  if(badge){
-  badge.hidden=!sched&&!slots.length;
+  badge.hidden=!show;
   if(sched){
    const S=window.BenchSchedule,today=todayIso();
-   const txt=S?.conciseScheduleSummary?.(sched,today)||('📅 '+sched.days+'天周期');
-   badge.textContent=txt;
-   badge.style.background=hexRgba(sched.color,0.1);
-   badge.style.color=sched.color;
-   badge.style.borderColor=hexRgba(sched.color,0.28);
+   const txt=S?.conciseScheduleSummary?.(sched,today)||(sched.days+'天周期');
+   badge.innerHTML='<span class="schedDot" style="background:'+esc(sched.color)+'"></span><span class="schedTxt">'+esc(txt)+'</span><span class="schedGo">查看日程 →</span>';
+   badge.style.background='';badge.style.color='';badge.style.borderColor='';
   }else if(slots.length){
    const first=slots[0];
-   badge.textContent='⏰ '+slots.length+' 个时段'+(first?(' · '+first.startTime+' '+first.task):'');
+   const txt=slots.length+' 个 24h 时段'+(first?(' · '+first.startTime+' '+first.task):'');
+   badge.innerHTML='<span class="schedDot" style="background:#0f766e"></span><span class="schedTxt">'+esc(txt)+'</span><span class="schedGo">时间轴 →</span>';
    badge.style.background='';badge.style.color='';badge.style.borderColor='';
   }
  }
@@ -1576,27 +1610,37 @@ function speakText(id,t){if(r.id!==id)return;if(t){r.raw+=(r.raw?'\n':'')+t;$('r
 window.voiceResult=speakText;
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
 const keyboard=()=>{$('raw').focus();toast('请点系统键盘的麦克风，Windows 可按 Win + H')};
-$('hint').textContent='点击「口述」优先调用 DeepSeek 语音识别，也可用 Win + H';
-$('speak').title='支持 AI 高精度语音识别与系统听写';
+$('hint').textContent='点击「口述」支持 AI 实时边说边转写，也可用 Win + H';
+$('speak').title='支持 DeepSeek AI 实时边说边转写与系统听写';
 const canWebMic=Boolean(isSecureContext&&(window.BenchAudio?.isSupported?.()||Speech));
 if(!A&&!canWebMic)$('speak').textContent='键盘听写';
+let asrQueueChain=Promise.resolve(),asrPendingChunks=0;
+function updateLiveBar({active=false,elapsed=0,rms=0,statusText=''}={}){
+ const bar=$('liveDictationBar');if(!bar)return;
+ bar.hidden=!active;
+ if(!active)return;
+ const mm=String(Math.floor(elapsed/60)).padStart(2,'0'),ss=String(elapsed%60).padStart(2,'0');
+ if($('liveDictationTime'))$('liveDictationTime').textContent=mm+':'+ss;
+ if($('liveMeterBar'))$('liveMeterBar').style.width=Math.max(10,Math.min(100,Math.round(rms*900)))+'%';
+ if(statusText&&$('liveDictationStatus'))$('liveDictationStatus').textContent=statusText;
+}
 $('speak').onclick=async()=>{
  if(A){A.dictate(r.id);return}
  const btn=$('speak');
  if(btn.textContent==='键盘听写')return keyboard();
  const stopAsr=async()=>{
   if(!asrRecorder)return;
-  const active=asrRecorder,recId=r.id;
+  const active=asrRecorder;
   asrRecorder=null;
-  btn.classList.remove('recording');btn.disabled=true;btn.textContent='⏳ AI 转写中…';
+  btn.classList.remove('recording');btn.disabled=true;btn.textContent='⏳ 收尾转写中…';
+  updateLiveBar({active:true,statusText:'正在完成最后一句转写…'});
   try{
-   const wav=await active.stop();
-   const txt=await window.BenchAI.transcribeAudio(wav.base64);
-   if(txt)speakText(recId,txt);
-   else toast('未检测到清晰人声，请重试或手动输入');
+   await active.stop();
+   await asrQueueChain;
   }catch(err){
    toast('AI 语音识别失败：'+(err?.message||'请稍后重试'));
   }finally{
+   updateLiveBar({active:false});
    btn.disabled=false;btn.textContent='🎙 口述';
   }
  };
@@ -1606,25 +1650,47 @@ $('speak').onclick=async()=>{
   btn.disabled=true;btn.textContent='连接语音 AI…';
   try{await window.BenchAI.checkServerAi();}finally{btn.disabled=false;btn.textContent='🎙 口述';}
  }
- if(window.BenchAI?.isAsrReady?.()&&window.BenchAudio?.isSupported?.()){
+ if(window.BenchAI?.isAsrReady?.()&&typeof window.BenchAudio?.startLiveStream==='function'){
   try{
    const targetId=r.id;
-   asrRecorder=await window.BenchAudio.startRecording({
-    maxSec:115,
-    onAutoStop:async wav=>{
-     asrRecorder=null;btn.classList.remove('recording');btn.disabled=true;btn.textContent='⏳ AI 转写中…';
-     try{
-      const txt=await window.BenchAI.transcribeAudio(wav.base64);
-      if(txt)speakText(targetId,txt);
-     }catch(err){toast('AI 语音识别失败：'+(err?.message||'请重试'));}
-     finally{btn.disabled=false;btn.textContent='🎙 口述';}
-    }
+   asrQueueChain=Promise.resolve();asrPendingChunks=0;
+   let liveFailed=false;
+   asrRecorder=await window.BenchAudio.startLiveStream({
+    maxSec:180,
+    onLevel:(rms,elapsed)=>{
+     if(!asrRecorder)return;
+     updateLiveBar({
+      active:true,elapsed,rms,
+      statusText:asrPendingChunks>0?('正在实时转写（队列 '+asrPendingChunks+' 段）…'):'实时边说边转写中 · 停顿自动上屏'
+     });
+    },
+    onChunk:wav=>{
+     asrPendingChunks++;
+     updateLiveBar({active:true,statusText:'AI 实时转写并上屏中…'});
+     asrQueueChain=asrQueueChain.then(async()=>{
+      try{
+       const txt=await window.BenchAI.transcribeAudio(wav.base64);
+       if(txt&&r.id===targetId){
+        r.raw+=(r.raw?(r.raw.endsWith('\n')?'':' '):'')+txt;
+        $('raw').value=r.raw;
+        $('raw').scrollTop=$('raw').scrollHeight;
+        mark();
+       }
+      }catch(err){
+       if(!liveFailed){liveFailed=true;toast('实时转写异常：'+(err?.message||'请检查网络'));}
+      }finally{
+       asrPendingChunks=Math.max(0,asrPendingChunks-1);
+      }
+     });
+    },
+    onAutoStop:()=>stopAsr()
    });
    btn.classList.add('recording');btn.textContent='⏹ 结束口述';
-   toast('正在录音（DeepSeek AI 语音识别，最长 115 秒），说完请再次点击结束');
+   updateLiveBar({active:true,elapsed:0,rms:0.02,statusText:'已连接 DeepSeek 实时口述 · 请开始说话'});
    return;
   }catch(err){
    asrRecorder=null;btn.classList.remove('recording');btn.textContent='🎙 口述';
+   updateLiveBar({active:false});
    if(err?.name==='NotAllowedError'){toast('未授予麦克风权限，已尝试切换系统听写');}
   }
  }
@@ -2388,10 +2454,24 @@ function openBackupModal(){
   '<button id="backup" class="primary full">导出本机 JSON 备份（含照片）</button>'+
   '<button id="backupMd" class="softBtn full" style="margin-top:8px">导出全部为结构化 Markdown (.md)</button>'+
   '<label style="margin-top:12px">导入 JSON 备份（仅补充新记录，不覆盖同编号已有记录）<input id="import" type="file" accept=".json,application/json"></label>'+
-  '<p class="sub">提示：导出的 JSON 备份文件未加密，请妥善保存在本地网盘或电脑中；Markdown 文档不含照片二进制。</p>'
+  '<label style="margin-top:10px">导入 Markdown (.md) 备份（支持全本或单条 .md 恢复）<input id="importMd" type="file" accept=".md,.markdown,text/markdown,text/plain"></label>'+
+  '<p class="sub">提示：导出的 JSON 备份文件未加密，请妥善保存在本地网盘或电脑中；Markdown 文档同样支持无损解析恢复项目、周期、24h时段、步骤与试剂（不含图片二进制）。</p>'
  );
  $('backup').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(JSON.stringify({version:1,records:all})),'BenchRecord-'+Date.now()+'.json','application/json')};
  $('backupMd').onclick=async()=>{if(dirty&&!await save())return;download(fflate.strToU8(notebookToMarkdown(all)),'BenchRecord-'+todayIso()+'.md','text/markdown;charset=utf-8')};
+ $('importMd').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{
+  const parsed=parseMarkdownToRecords(await file.text()).map(normalizeRecord);
+  if(!parsed.length)throw Error('未识别到有效实验记录');
+  if(dirty&&!await save())return;
+  const freshOnes=parsed.filter(a=>!all.some(b=>a.id===b.id));
+  if(!freshOnes.length){toast('导入文件中的所有记录编号均已存在（未覆盖原记录）');return;}
+  await tx('readwrite',s=>{for(const a of freshOnes)s.add(a)});
+  all=sortRecords(freshOnes.concat(all));
+  if(window.BenchSync)window.BenchSync.onLocalImport(freshOnes.map(x=>x.id));
+  await loadRecord(freshOnes[0]?.id||all[0]?.id);
+  $('modal').close();
+  toast('已从 Markdown 导入并恢复 '+freshOnes.length+' 条记录');
+ }catch(err){alert('Markdown 导入失败：'+(err?.message||'请确认使用 BenchRecord 导出的结构化 .md 格式'));}};
  $('import').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{
   const pack=JSON.parse(await file.text());
   if(pack.version!==1||!Array.isArray(pack.records))throw Error();

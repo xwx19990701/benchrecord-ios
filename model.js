@@ -293,6 +293,140 @@ function notebookToMarkdown(records){
  ].join('\n');
  return header+records.map(recordToMarkdown).join('\n---\n\n');
 }
+function parseMarkdownToRecords(mdText){
+ const text=String(mdText||'').replace(/\r\n/g,'\n').trim();
+ if(!text)return [];
+ const newMdUid=()=>{
+  if(typeof crypto!=='undefined'&&crypto.getRandomValues){
+   return 'BR-'+Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
+  }
+  return 'BR-'+Math.random().toString(16).slice(2,14).toUpperCase().padEnd(12,'0');
+ };
+ const rawChunks=text.split(/\n---\s*\n(?=#\s+)/);
+ const out=[];
+ for(let chunk of rawChunks){
+  chunk=chunk.trim();
+  if(!chunk)continue;
+  if(/^#\s*BenchRecord\s+实验记录本导出/i.test(chunk)&&!chunk.includes('\n- **'))continue;
+  // Handle single file that starts with notebook header followed by --- then first record
+  if(/^#\s*BenchRecord\s+实验记录本导出/i.test(chunk)){
+   const firstSep=chunk.search(/\n---\s*\n/);
+   if(firstSep>=0)chunk=chunk.slice(firstSep).replace(/^\n---\s*\n/,'').trim();
+   else continue;
+  }
+  const lines=chunk.split('\n');
+  let title='',id='',project='项目A',date='',expTypes=[],samples='',device='';
+  let sectionName='',inHeaderMeta=true;
+  const secLines=new Map();
+  for(const line of lines){
+   const secM=line.match(/^##\s+(.+?)\s*$/);
+   if(secM){
+    inHeaderMeta=false;
+    sectionName=secM[1].trim();
+    if(!secLines.has(sectionName))secLines.set(sectionName,[]);
+    continue;
+   }
+   if(inHeaderMeta){
+    if(!title){
+     const h1=line.match(/^#\s+(.+?)\s*$/);
+     if(h1){title=h1[1].trim();continue;}
+    }
+    const metaM=line.match(/^-\s*\*\*([^*]+)\*\*\s*[:：]\s*(.*)$/);
+    if(metaM){
+     const k=metaM[1].trim(),v=metaM[2].replace(/^`+|`+$/g,'').trim();
+     if(k==='记录编号')id=v;
+     else if(k==='项目'&&v)project=v;
+     else if(k==='日期')date=v;
+     else if(k==='实验类型'&&v)expTypes=v.split(/\s*\/\s*/).map(x=>migrateExpType(x.trim())).filter(Boolean);
+     else if(k.includes('样本')&&v)samples=v;
+     else if(k.includes('仪器')&&v)device=v;
+    }
+    continue;
+   }
+   secLines.get(sectionName).push(line);
+  }
+  if(!title&&!secLines.size&&!id)continue;
+  const validId=/^BR-[A-F0-9]{12}$/i.test(id)?id.toUpperCase():newMdUid();
+  const safeDate=/^\d{4}-\d{2}-\d{2}$/.test(date)?date:new Date().toISOString().slice(0,10);
+
+  let schedule=null;
+  if(secLines.has('周期计划')){
+   const pLines=secLines.get('周期计划');
+   let startDate=safeDate,days=2,label=title||'周期实验',rules=[];
+   for(const pl of pLines){
+    const qm=pl.match(/^>\s*(\d{4}-\d{2}-\d{2})\s*起\s*·\s*共\s*(\d+)\s*天(?:\s*·\s*(.+))?$/);
+    if(qm){startDate=qm[1];days=Math.max(2,Math.min(365,Number(qm[2])||2));if(qm[3])label=qm[3].trim();continue;}
+    const evM=pl.match(/^-\s*每\s*(\d+)\s*天（D(\d+)-D(\d+)）[:：]\s*(.+)$/);
+    if(evM){rules.push({kind:'every',interval:Math.max(1,Number(evM[1])||1),startDay:Number(evM[2])||1,endDay:Number(evM[3])||days,task:evM[4].trim()});continue;}
+    const dyM=pl.match(/^-\s*Day\s+([0-9,\s]+)[:：]\s*(.+)$/i);
+    if(dyM){
+     const ds=dyM[1].split(/[,\s]+/).map(Number).filter(n=>n>=1&&n<=365);
+     if(ds.length)rules.push({kind:'days',days:ds,task:dyM[2].trim()});
+    }
+   }
+   schedule={startDate,days,label,rules};
+  }
+
+  const timeSlots=[];
+  if(secLines.has('24 小时时段安排')){
+   for(const sl of secLines.get('24 小时时段安排')){
+    const sm=sl.match(/^-\s*`?(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})(?:-(\d{1,2}:\d{2}))?`?\s+(.+)$/);
+    if(sm)timeSlots.push({date:sm[1]||safeDate,startTime:sm[2],endTime:sm[3]||'',task:sm[4].trim()});
+   }
+  }
+
+  const raw=secLines.has('原始记录')?secLines.get('原始记录').join('\n').trim():'';
+  const stepSecKey=Array.from(secLines.keys()).find(k=>k.startsWith('实验步骤'));
+  let protocolSteps=null,steps='';
+  if(stepSecKey){
+   const sLines=secLines.get(stepSecKey).map(x=>x.trim()).filter(Boolean);
+   const parsedSteps=[];
+   for(const ln of sLines){
+    const isTpl=/\*\(标准流程待补充\)\*$/.test(ln);
+    const body=stripLineNumberPrefix(ln.replace(/\s*\*\(标准流程待补充\)\*$/,''));
+    if(body)parsedSteps.push({text:body,source:isTpl?'template':'user'});
+   }
+   if(parsedSteps.length){
+    if(stepSecKey.includes('Protocol')||parsedSteps.some(s=>s.source==='template'))protocolSteps=parsedSteps;
+    steps=formatNumberedLines(parsedSteps.map(s=>s.text));
+   }
+  }
+
+  const items=[];
+  if(secLines.has('试剂与耗材')){
+   for(const il of secLines.get('试剂与耗材')){
+    const t=il.trim();
+    if(!t.startsWith('|')||/^\|[\s:|-]+\|$/.test(t)||/纳入\s*Methods/.test(t))continue;
+    const cols=t.slice(1,t.endsWith('|')?-1:undefined).split('|').map(c=>c.trim());
+    if(cols.length>=6){
+     items.push({use:/[✓✔]|true|yes|是/i.test(cols[0]),name:cols[1]||'',brand:cols[2]||'',cat:cols[3]||'',lot:cols[4]||'',spec:'',actual:cols[5]||'',photo:'',ocr:''});
+    }
+   }
+  }
+
+  const notes=secLines.has('备注')?formatNumberedLines(secLines.get('备注').join('\n').trim()):'';
+  let draft='',refPaper=null;
+  if(secLines.has('Methods 草稿')){
+   const dLines=[];
+   for(const dl of secLines.get('Methods 草稿')){
+    const rm=dl.match(/^>\s*参考文献[:：]\s*(.+?)(?:\s*\(DOI:\s*([^)]+)\))?$/);
+    if(rm){refPaper={title:rm[1].trim(),doi:rm[2]?rm[2].trim():'',journal:'Imported Ref'};}
+    else dLines.push(dl);
+   }
+   draft=dLines.join('\n').trim();
+  }
+
+  out.push({
+   id:validId,project,title:title||'未命名实验',date:safeDate,
+   expTypes,expType:expTypes[0]||'',type:expTypes.some(x=>x.endsWith('-WB'))?'WB':(expTypes.some(x=>x.includes('IF'))?'IF':''),
+   samples,device,raw,steps,protocolSteps,notes,items,
+   lang:/^[\x00-\x7F\s.,;:()\-/%]+$/.test(draft)&&draft?'en':'zh',
+   expSummary:null,refPaper,refCandidates:[],refFingerprint:'',aiMissing:[],
+   schedule,timeSlots,draft,ok:Boolean(draft)
+  });
+ }
+ return out;
+}
 function docx(lines){
  const data={},put=(k,v)=>data[k]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+v);
  put('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');

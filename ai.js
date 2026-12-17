@@ -194,12 +194,16 @@
   btn.classList.toggle('aiOn',on);
  }
 
- async function callDirect(messages,{model,temperature=0,maxTokens=2000,jsonMode=false,reasoningEffort='auto'}={}){
+ async function callDirect(messages,{model,temperature=0,maxTokens=2000,jsonMode=false,reasoningEffort='auto',allowRetry=true}={}){
   const headers={'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey};
+  const useModel=model||cfg.textModel;
   const effort=normalizeEffort(reasoningEffort);
-  const effectiveMax=effort==='max'?Math.max(maxTokens,8192):effort==='high'?Math.max(maxTokens,5000):effort==='low'?Math.max(maxTokens,3200):maxTokens;
+  const isReasoning=/deepseek-(?:flash|v4|reasoner)/i.test(useModel)||/\b(?:r1|o1|o3|o4)\b/i.test(useModel);
+  const effectiveMax=isReasoning
+   ?(effort==='max'?Math.max(maxTokens,32768):(effort==='auto'||effort==='high')?Math.max(maxTokens,16384):effort==='low'?Math.max(maxTokens,8192):Math.max(maxTokens,4096))
+   :(effort==='max'||effort==='high'?Math.min(8192,Math.max(maxTokens,6000)):effort==='low'?Math.max(maxTokens,4096):Math.max(maxTokens,3200));
   const sendBody=async(level)=>{
-   const body={model:model||cfg.textModel,messages,max_tokens:effectiveMax};
+   const body={model:useModel,messages,max_tokens:level===0?Math.min(effectiveMax,4096):effectiveMax};
    if(level===0||effort==='auto'||effort==='none')body.temperature=temperature;
    if(level===2){
     if(effort==='auto'||effort==='none'){body.top_p=1;body.seed=42;}
@@ -212,9 +216,9 @@
     body.reasoning_effort=effort;
    }
    if(window.BenchSync?.isLoopbackWin?.()){
-    return window.BenchSync.postJson('/api/proxy',{'Content-Type':'application/json'},{url:cfg.baseUrl,headers,body:JSON.stringify(body)});
+    return window.BenchSync.postJson('/api/proxy',{'Content-Type':'application/json'},{url:cfg.baseUrl,headers,body:JSON.stringify(body)},115000);
    }
-   return window.BenchSync.postJson(cfg.baseUrl,headers,body);
+   return window.BenchSync.postJson(cfg.baseUrl,headers,body,115000);
   };
   let res;
   try{
@@ -224,19 +228,24 @@
     try{res=await sendBody(1);}catch(e2){if(e2?.status===400)res=await sendBody(0);else throw e2;}
    }else throw err;
   }
-  const content=res?.choices?.[0]?.message?.content;
-  if(!content)throw new Error('模型未返回有效内容');
+  const content=String(res?.choices?.[0]?.message?.content||'').trim();
+  if(!content){
+   if(allowRetry&&effort!=='none'){
+    return await callDirect(messages,{model:useModel,temperature,maxTokens:Math.max(maxTokens,4096),jsonMode,reasoningEffort:'none',allowRetry:false});
+   }
+   throw new Error('AI 模型思考耗尽或返回空正文，请重试或切换思考强度');
+  }
   return content;
  }
 
  async function callServer(op,payload){
   const srv=window.BenchSync?.getServerInfo?.();
   if(!srv?.url||!srv?.token)throw new Error('未连接支持 AI 的服务器');
-  return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload});
+  return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload},115000);
  }
 
-  const ORGANIZE_PROMPT_VER='v3.0.0';
-  const ORG_CACHE_KEY='bench.ai.orgCache.v300';
+  const ORGANIZE_PROMPT_VER='v3.1.0';
+  const ORG_CACHE_KEY='bench.ai.orgCache.v310';
   const orgMemCache=new Map();
   function readOrgCache(key){
    if(orgMemCache.has(key))return orgMemCache.get(key);
@@ -267,8 +276,8 @@
    '严格规则：\n'+
    '1. title 必须精简概括（不超过 12 个汉字，如“饮食干预+PD1荷瘤”“GAPDH 蛋白 WB”）。\n'+
    '2. expTypes 必须是数组！一条记录可能依次包含多个实验（如先做体内小鼠、再取瘤做流式），请按实验流程先后顺序列出全部匹配的类型，严格使用五大类格式：体内实验(-小鼠/-大鼠/-活体成像/-行为学/-其他动物)、体外实验(-WB/-qPCR/-流式/-ELISA/-细胞培养/-转染与病毒/-增殖与凋亡/-共培养与代谢/-IF与共聚焦/-IHC与切片/-Co-IP与ChIP/-核酸蛋白提取)、数据分析(-转录组/-单细胞/-代谢组/-蛋白组/-生信与统计)、临床样本(-IHC/-流式分选/-血常规与生化/-样本库处理)、其他(-微生物与药敏/-电镜与结构/-其他实验)。\n'+
-   '3. steps（完整「实验步骤」）：必须包含原文描述的全部客观实验操作（含今日操作与方案后续给药/检测/取材，保留浓度/剂量/时间/温度/体积等精确参数）。若输入附带标准 Protocol 阶段，请输出 protocolSteps 数组([{"text":"...","source":"user"|"template"}])，已提及的用真实参数标 "user"，未提及的标准阶段保留标 "template"。\n'+
-   '4. notes（「备注」）只放真正无关实验执行步骤的零碎主观情绪/闲聊；能指导实验操作的步骤、周期节点和定时操作绝不放进 notes（若无则输出 ""）。\n'+
+   '3. steps（用于直接打印对照执行的完整「实验步骤」）：多日周期方案（如 20–21 天饮食干预+造模+隔天给药+测瘤+收瘤）必须按 Day 1 至终点的时间顺序完整、清晰、一步一步写出整个周期各阶段要做的全部客观操作（如“Day 1：……”“Day 7：……”“Day 12/14/16/18：……”“Day 20：……”），保留浓度/剂量/时间/温度/体积等精确参数。若附带标准 Protocol 阶段，请输出 protocolSteps([{"text":"...","source":"user"|"template"}])，对应阶段改写为实操标 "user"，未提及阶段留模板标 "template"，原文多出的各天操作全保留标 "user"。\n'+
+   '4. notes（「备注」）只放真正无关实验执行步骤的主观情绪/闲聊；能指导实验操作的步骤、周期节点（第几天打药/接种/取材）与定时操作绝不放进 notes（无则输出 ""）。\n'+
    '5. reagents 提取明确提及的试剂/药物/抗体/耗材，严禁编造品牌货号；samples/device 多项用顿号（、）分隔。\n'+
    '6. schedule 按记录日期 = Day 1 精确推演，固定间隔定次操作用 kind:"days" 数组，days = 最大节点天数；无多日计划设 null。\n'+
    '7. timeSlots 拆解24小时日内时段（如“9点起每4小时细胞干预共3次”）为 [{"date":"YYYY-MM-DD","startTime":"09:00","endTime":"09:30","task":"..."}]。';
