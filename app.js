@@ -1,6 +1,10 @@
 'use strict';
-const APP_VERSION='3.1.0';
+const APP_VERSION='3.1.1';
 const APP_CHANGELOG=[
+ ['v3.1.1',[
+  '修复多日周期实验（如 20 天肿瘤免疫实验）中「实验步骤」已写到 Day 20、但「周期日程」被截断成 7 天的问题：恢复精确 schedule 结构化输出约束并放宽字段容错解析',
+  '新增「实验步骤 ↔ 周期日程」自动对齐校验：若识别到的实操步骤包含 Day 12/14/16/18、Day 20 等后续天节点，周期计划会自动补全对应日程并扩展至完整总天数（标准待补模板不会误触发）'
+ ]],
  ['v3.1.0',[
   '修复部分记录点击「整理记录」出现“AI 未返回有效内容”的问题：大幅放宽 DeepSeek V4（deepseek-flash / deepseek-v4-pro）思考模式的 max_tokens 预算，并内置空正文自动降级自愈重试；同时强力约束多日周期（如 21 天动物实验）必须按时间顺序列全所有后续步骤进「实验步骤」，严禁混入「备注」',
   '「项目」视图同步升级为 4 级递进树（各项目 → 五大类 → 具体类型 → 实验记录），与「类型」视图对称互嵌，分类逻辑彻底对齐',
@@ -1598,7 +1602,12 @@ $('parse').onclick=async()=>{
  }else{
   r.protocolSteps=null;
  }
- const parsedSched=window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,r.title)||null;
+ const userStepsForSched=Array.isArray(r.protocolSteps)&&r.protocolSteps.length
+  ?r.protocolSteps.filter(s=>s.source!=='template').map(s=>s.text).join('\n')
+  :(r.steps||'');
+ const parsedSched=window.BenchSchedule?.reconcileScheduleWithSteps
+  ?window.BenchSchedule.reconcileScheduleWithSteps(null,r.raw,userStepsForSched,r.date,r.title)
+  :(window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,r.title)||null);
  const parsedSlots=window.BenchSchedule?.parseTimeSlotsFromText?.(r.raw,r.date)||[];
  r.timeSlots=parsedSlots;
  if(!r.title)r.title=parsedSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));

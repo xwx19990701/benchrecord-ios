@@ -244,8 +244,8 @@
   return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload},115000);
  }
 
-  const ORGANIZE_PROMPT_VER='v3.1.0';
-  const ORG_CACHE_KEY='bench.ai.orgCache.v310';
+  const ORGANIZE_PROMPT_VER='v3.1.1';
+  const ORG_CACHE_KEY='bench.ai.orgCache.v311';
   const orgMemCache=new Map();
   function readOrgCache(key){
    if(orgMemCache.has(key))return orgMemCache.get(key);
@@ -272,14 +272,14 @@
 
   const ORGANIZE_SYS=
    '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"样本或分组（多组用顿号、分隔，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":null,"timeSlots":[]}\n'+
+   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"样本或分组（多组用顿号、分隔，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":{"startDate":"YYYY-MM-DD","days":20,"label":"≤16字计划名","rules":[{"kind":"days","days":[1],"task":"操作名"},{"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"操作名"}]},"timeSlots":[]}\n'+
    '严格规则：\n'+
    '1. title 必须精简概括（不超过 12 个汉字，如“饮食干预+PD1荷瘤”“GAPDH 蛋白 WB”）。\n'+
    '2. expTypes 必须是数组！一条记录可能依次包含多个实验（如先做体内小鼠、再取瘤做流式），请按实验流程先后顺序列出全部匹配的类型，严格使用五大类格式：体内实验(-小鼠/-大鼠/-活体成像/-行为学/-其他动物)、体外实验(-WB/-qPCR/-流式/-ELISA/-细胞培养/-转染与病毒/-增殖与凋亡/-共培养与代谢/-IF与共聚焦/-IHC与切片/-Co-IP与ChIP/-核酸蛋白提取)、数据分析(-转录组/-单细胞/-代谢组/-蛋白组/-生信与统计)、临床样本(-IHC/-流式分选/-血常规与生化/-样本库处理)、其他(-微生物与药敏/-电镜与结构/-其他实验)。\n'+
    '3. steps（用于直接打印对照执行的完整「实验步骤」）：多日周期方案（如 20–21 天饮食干预+造模+隔天给药+测瘤+收瘤）必须按 Day 1 至终点的时间顺序完整、清晰、一步一步写出整个周期各阶段要做的全部客观操作（如“Day 1：……”“Day 7：……”“Day 12/14/16/18：……”“Day 20：……”），保留浓度/剂量/时间/温度/体积等精确参数。若附带标准 Protocol 阶段，请输出 protocolSteps([{"text":"...","source":"user"|"template"}])，对应阶段改写为实操标 "user"，未提及阶段留模板标 "template"，原文多出的各天操作全保留标 "user"。\n'+
    '4. notes（「备注」）只放真正无关实验执行步骤的主观情绪/闲聊；能指导实验操作的步骤、周期节点（第几天打药/接种/取材）与定时操作绝不放进 notes（无则输出 ""）。\n'+
    '5. reagents 提取明确提及的试剂/药物/抗体/耗材，严禁编造品牌货号；samples/device 多项用顿号（、）分隔。\n'+
-   '6. schedule 按记录日期 = Day 1 精确推演，固定间隔定次操作用 kind:"days" 数组，days = 最大节点天数；无多日计划设 null。\n'+
+   '6. schedule（单次实验填 null）必须严格包含 startDate、days、label 与 rules（{"kind":"days","days":[...],"task":"..."} 或 {"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"..."}）。按记录日期 = Day 1 精确推演，schedule.days 必须 ≥ steps 中最大天数且 rules 列出所有跨天操作（如 [1]、[7]、[12,14,16,18]、[20]）。\n'+
    '7. timeSlots 拆解24小时日内时段（如“9点起每4小时细胞干预共3次”）为 [{"date":"YYYY-MM-DD","startTime":"09:00","endTime":"09:30","task":"..."}]。';
 
   function METHODS_SYS(lang){
@@ -365,8 +365,13 @@
    actual:cleanField(x?.actual),
    spec:cleanField(x?.spec)
   })).filter(x=>x.name||x.cat):[];
+  const userStepsForSched=Array.isArray(protocolSteps)&&protocolSteps.length
+   ?protocolSteps.filter(s=>s.source!=='template').map(s=>s.text).join('\n')
+   :(Array.isArray(stepsRaw)?stepsRaw.join('\n'):String(stepsRaw||''));
   const schedObj=window.BenchSchedule
-   ?(window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)||window.BenchSchedule.parseScheduleFromText(raw,baseDate,titleRaw))
+   ?(window.BenchSchedule.reconcileScheduleWithSteps
+     ?window.BenchSchedule.reconcileScheduleWithSteps(data.schedule,raw,userStepsForSched,baseDate,titleRaw)
+     :(window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)||window.BenchSchedule.parseScheduleFromText(raw,baseDate,titleRaw)))
    :null;
   const aiSlots=window.BenchSchedule?.normalizeTimeSlots?.(data.timeSlots,baseDate)||[];
   const timeSlots=aiSlots.length?aiSlots:(window.BenchSchedule?.parseTimeSlotsFromText?.(raw,baseDate)||[]);

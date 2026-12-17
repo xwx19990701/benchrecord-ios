@@ -89,32 +89,43 @@
   return s.slice(0,60);
  }
 
+ function parseDayArraySpec(raw){
+  if(Array.isArray(raw))return Array.from(new Set(raw.map(d=>Math.round(Number(d))).filter(d=>d>=1&&d<=365))).sort((a,b)=>a-b);
+  if(typeof raw==='number'&&Number.isFinite(raw)&&raw>=1&&raw<=365)return [Math.round(raw)];
+  if(typeof raw==='string'){
+   return expandDaySpec(raw.replace(/^(?:day|d)\s*/i,'').replace(/\//g,'、'));
+  }
+  return [];
+ }
+
  function normalizeRule(rule,maxDays){
   if(!rule||typeof rule!=='object')return null;
-  const kind=rule.kind==='days'?'days':'every';
-  const task=String(rule.task||'').trim();
+  const task=String(rule.task||rule.action||rule.label||rule.title||rule.desc||rule.content||'').trim();
   if(!task)return null;
-  if(kind==='every'){
-   const interval=Math.max(1,Math.min(365,Math.round(Number(rule.interval)||1)));
-   const startDay=Math.max(1,Math.min(maxDays,Math.round(Number(rule.startDay)||1)));
-   const endDay=Math.max(startDay,Math.min(maxDays,Math.round(Number(rule.endDay)||maxDays)));
+  const kindRaw=String(rule.kind||rule.type||'').toLowerCase();
+  const hasEvery=kindRaw==='every'||rule.interval!==undefined||rule.every!==undefined;
+  const daysArr=parseDayArraySpec(rule.days!==undefined?rule.days:(rule.day!==undefined?rule.day:rule.dayNum));
+  if(hasEvery&&!daysArr.length){
+   const interval=Math.max(1,Math.min(365,Math.round(Number(rule.interval||rule.every)||1)));
+   const startDay=Math.max(1,Math.min(maxDays,Math.round(Number(rule.startDay||rule.start_day||rule.fromDay)||1)));
+   const endDay=Math.max(startDay,Math.min(maxDays,Math.round(Number(rule.endDay||rule.end_day||rule.toDay)||maxDays)));
    return {kind:'every',interval,startDay,endDay,task};
   }
-  const days=Array.from(new Set((Array.isArray(rule.days)?rule.days:[]).map(d=>Math.round(Number(d))).filter(d=>d>=1&&d<=365))).sort((a,b)=>a-b);
-  if(!days.length)return null;
-  return {kind:'days',days,task};
+  if(!daysArr.length)return null;
+  return {kind:'days',days:daysArr,task};
  }
 
  function normalizeSchedule(sched,fallbackDate,fallbackLabel,idHint){
   if(!sched||typeof sched!=='object')return null;
-  const startDate=isIsoDate(sched.startDate)?sched.startDate:(isIsoDate(fallbackDate)?fallbackDate:'');
+  const startDate=isIsoDate(sched.startDate)?sched.startDate:(isIsoDate(sched.start_date)?sched.start_date:(isIsoDate(sched.start)?sched.start:(isIsoDate(fallbackDate)?fallbackDate:'')));
   if(!startDate)return null;
-  let days=Math.round(Number(sched.days)||0);
-  const rawRules=Array.isArray(sched.rules)?sched.rules:[];
+  let days=Math.round(Number(sched.days??sched.totalDays??sched.duration??sched.durationDays)||0);
+  const rawRules=Array.isArray(sched.rules)?sched.rules:(Array.isArray(sched.events)?sched.events:(Array.isArray(sched.nodes)?sched.nodes:(Array.isArray(sched.milestones)?sched.milestones:(Array.isArray(sched.tasks)?sched.tasks:[]))));
   let maxRuleDay=0;
   for(const ru of rawRules){
-   if(ru?.kind==='days'&&Array.isArray(ru.days))for(const d of ru.days)if(Number(d)>maxRuleDay)maxRuleDay=Number(d);
-   if(ru?.endDay&&Number(ru.endDay)>maxRuleDay)maxRuleDay=Number(ru.endDay);
+   for(const d of parseDayArraySpec(ru?.days!==undefined?ru.days:(ru?.day!==undefined?ru.day:ru?.dayNum)))if(d>maxRuleDay)maxRuleDay=d;
+   const ed=Number(ru?.endDay||ru?.end_day||ru?.toDay);
+   if(Number.isFinite(ed)&&ed>maxRuleDay)maxRuleDay=ed;
   }
   if(maxRuleDay>days)days=maxRuleDay;
   days=Math.max(0,Math.min(365,days));
@@ -122,7 +133,7 @@
   if(days<1)days=1;
   const rules=rawRules.map(x=>normalizeRule(x,days)).filter(Boolean);
   if(days<2&&!rules.length)return null;
-  const label=String(sched.label||fallbackLabel||'周期实验').trim().slice(0,48);
+  const label=String(sched.label||sched.name||sched.title||fallbackLabel||'周期实验').trim().slice(0,48);
   const color=COLORS.includes(sched.color)?sched.color:(typeof sched.color==='string'&&/^#[0-9a-f]{6}$/i.test(sched.color)?sched.color:pickColor(idHint||label||startDate));
   return {startDate,days,label,color,rules};
  }
@@ -130,7 +141,7 @@
  function expandDaySpec(spec){
   const out=[];
   const norm=String(spec||'').normalize('NFKC');
-  for(const part of norm.split(/[、,，\s和及与]+/)){
+  for(const part of norm.split(/[、,，/／\s和及与]+/)){
    const p=part.trim();
    if(!p)continue;
    const range=p.match(/^([0-9一二两三四五六七八九十百]+)\s*(?:-|~|—|到|至)\s*([0-9一二两三四五六七八九十百]+)$/);
@@ -513,6 +524,73 @@
   return lanes;
  }
 
+ function parseScheduleFromSteps(stepsText,baseDate,labelHint){
+  const text=String(stepsText||'').normalize('NFKC').trim();
+  if(!text)return null;
+  const anchor=isIsoDate(baseDate)?baseDate:formatIso(Date.now()-new Date().getTimezoneOffset()*60000);
+  const rules=[];
+  let maxDay=0;
+  const lines=text.split(/\r?\n/).map(l=>l.trim().replace(/^(?:\d+(?:\.(?!\d)|[)）、])\s*|[(（]\d+[)）]\s*)/,'')).filter(Boolean);
+  for(const line of lines){
+   const dm=line.match(/^(?:(?:Day|D)\s*([0-9]+(?:\s*(?:\/|／|,|，|、|-|~|—|到|至)\s*\d+)*)|(?:于|在)?第\s*([0-9一二两三四五六七八九十百]+(?:\s*(?:\/|／|,|，|、|-|~|—|到|至)\s*[0-9一二两三四五六七八九十百]+)*)\s*[天日])(?:\s*[（(][^）)]{1,24}[）)])?\s*[:：,，]?\s*(.+)$/i);
+   if(!dm)continue;
+   const spec=(dm[1]||dm[2]||'').trim();
+   // Ignore explicit "Day 1/20" single progress marker where slash is total count (1 of N)
+   let dayList;
+   const slashTwo=spec.match(/^1\s*[/／]\s*(\d+)$/);
+   if(slashTwo&&Number(slashTwo[1])>=7){
+    dayList=[1];
+    maxDay=Math.max(maxDay,Number(slashTwo[1]));
+   }else{
+    dayList=expandDaySpec(spec);
+   }
+   if(!dayList.length)continue;
+   for(const d of dayList)if(d>maxDay)maxDay=d;
+   const body=cleanTaskText(dm[3]);
+   if(!body)continue;
+   // Truncate verbose full sentence into crisp schedule label
+   const shortTask=body.split(/[；;。]/)[0].trim().slice(0,38);
+   if(shortTask)rules.push({kind:'days',days:dayList,task:shortTask});
+  }
+  if(maxDay<2&&rules.length<2)return null;
+  if(maxDay<2)return null;
+  return normalizeSchedule({startDate:anchor,days:Math.min(365,maxDay),label:String(labelHint||'').trim()||'周期实验',rules},anchor,labelHint);
+ }
+
+ function reconcileScheduleWithSteps(aiSchedRaw,rawText,userStepsText,baseDate,labelHint){
+  const normAi=aiSchedRaw?normalizeSchedule(aiSchedRaw,baseDate,labelHint):null;
+  const textSched=parseScheduleFromText(rawText,baseDate,labelHint);
+  const stepsSched=parseScheduleFromSteps(userStepsText,baseDate,labelHint);
+  let base=normAi||textSched||stepsSched;
+  if(!base)return null;
+  const coverDays=new Set();
+  const markCovered=(sched)=>{
+   for(const ru of (sched.rules||[])){
+    if(ru.kind==='days')for(const d of ru.days)coverDays.add(d);
+    else if(ru.kind==='every'){
+     for(let d=ru.startDay||1;d<=(ru.endDay||sched.days);d+=Math.max(1,ru.interval||1))coverDays.add(d);
+    }
+   }
+  };
+  markCovered(base);
+  const mergedRules=[...(base.rules||[])];
+  let totalDays=base.days||1;
+  for(const extra of [stepsSched,textSched]){
+   if(!extra)continue;
+   if(extra.days>totalDays)totalDays=extra.days;
+   for(const ru of (extra.rules||[])){
+    if(ru.kind==='days'){
+     const missing=ru.days.filter(d=>!coverDays.has(d));
+     if(missing.length){
+      mergedRules.push({kind:'days',days:missing,task:ru.task});
+      for(const d of missing)coverDays.add(d);
+     }
+    }
+   }
+  }
+  return normalizeSchedule({startDate:base.startDate,days:totalDays,label:base.label,color:base.color,rules:mergedRules},baseDate,labelHint);
+ }
+
  function summarizeSchedule(sched){
   if(!sched||!isIsoDate(sched.startDate))return '';
   const parts=[sched.startDate+' 起',sched.days+' 天'];
@@ -534,6 +612,8 @@
   pickColor,
   normalizeSchedule,
   parseScheduleFromText,
+  parseScheduleFromSteps,
+  reconcileScheduleWithSteps,
   normalizeTimeSlots,
   parseTimeSlotsFromText,
   getTimeSlotsForDate,
