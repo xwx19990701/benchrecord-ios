@@ -1,6 +1,11 @@
 'use strict';
-const APP_VERSION='3.1.1';
+const APP_VERSION='3.2.0';
 const APP_CHANGELOG=[
+ ['v3.2.0',[
+  '全面重构为「纯 AI 驱动 · 宁缺毋滥」架构：彻底移除所有本机低质量正则推理（笔记切分、实验类型猜测、周期/24h时段正则、词表检索、Methods 离线拼接模板、Tesseract 离线 OCR 及浏览器低准度听写），全部语义理解 100% 交由 DeepSeek 完成',
+  '新增云端后端「AI 自检自修闭环（Self-Repair）」：自动校验 JSON 结构完整性与多日步骤/周期天数一致性（如步骤已达 Day 20 而日程缺失或偏短），异常时自动由 DeepSeek 二次自修补全；Protocol 模板选型与融合亦交由 DeepSeek 一步精准完成',
+  '坚持「宁缺毋滥」失败原则：AI 调用异常或未登录时绝不静默覆盖原记录或生成错误猜测，直接保持空白并引导登录/一键重试；同时移除离线 OCR 引擎依赖，显著瘦身静态资源并提升网页首屏加载速度'
+ ]],
  ['v3.1.1',[
   '修复多日周期实验（如 20 天肿瘤免疫实验）中「实验步骤」已写到 Day 20、但「周期日程」被截断成 7 天的问题：恢复精确 schedule 结构化输出约束并放宽字段容错解析',
   '新增「实验步骤 ↔ 周期日程」自动对齐校验：若识别到的实操步骤包含 Day 12/14/16/18、Day 20 等后续天节点，周期计划会自动补全对应日程并扩展至完整总天数（标准待补模板不会误触发）'
@@ -1295,25 +1300,46 @@ function openProtocolLibraryModal(){
    BP.deleteCustomProtocol($('protoTypeKey').value.trim());
    toast('已恢复默认 SOP');drawModal($('protoTypeKey').value.trim());
   };
-  if($('protoApplyBtn'))$('protoApplyBtn').onclick=()=>{
+  if($('protoApplyBtn'))$('protoApplyBtn').onclick=async()=>{
    if(!r)return;
    try{
     const k=$('protoTypeKey').value.trim()||activeKey;
     const stepsList=BP.parseProtocolText($('protoStepsInp').value);
     if(!stepsList.length)return toast('请至少填写 1 条步骤');
-    const customProto={expType:k,title:$('protoTitleInp').value.trim(),steps:stepsList};
-    const curUserOnly=Array.isArray(r.protocolSteps)&&r.protocolSteps.length
-     ?r.protocolSteps.filter(s=>s.source!=='template').map(s=>s.text).join('\n')
-     :(r.steps||'');
-    r.protocolSteps=BP.mergeStepsWithProtocol(curUserOnly,customProto);
-    if(typeof formatNumberedLines==='function')r.steps=formatNumberedLines(r.protocolSteps.map(s=>s.text));
-    if(!recordTypes(r).includes(k))setRecordTypes([...recordTypes(r),k]);
-    stepsEditMode=false;
-    if($('detailBox'))$('detailBox').open=true;
-    renderStepsBox();updateDetailSummary();mark(true);
-    $('modal').close();
-    toast('已按「'+k+'」Protocol 融合当前实验步骤');
-   }catch(err){toast(err.message||'套用失败');}
+    const sourceText=(r.raw||'').trim()||(r.steps||'').trim();
+    if(!sourceText){
+     r.protocolSteps=stepsList.map(s=>({text:s.text,source:'template'}));
+     if(typeof formatNumberedLines==='function')r.steps=formatNumberedLines(r.protocolSteps.map(s=>s.text));
+     if(!recordTypes(r).includes(k))setRecordTypes([...recordTypes(r),k]);
+     stepsEditMode=false;
+     if($('detailBox'))$('detailBox').open=true;
+     render();mark(true);
+     $('modal').close();
+     toast('已载入「'+k+'」标准 SOP 骨架，口述后点「整理记录 →」即可融合');
+     return;
+    }
+    if(!(await ensureAiReady('套用并融合 Protocol',{openLogin:true})))return;
+    const btn=$('protoApplyBtn');
+    btn.disabled=true;btn.textContent='AI 正在融合…';
+    try{
+     const res=await window.BenchAI.organize(sourceText,r.date,{
+      force:true,
+      forcedProtocol:{expType:k,steps:stepsList.map(s=>s.text)}
+     });
+     r.protocolSteps=Array.isArray(res.protocolSteps)&&res.protocolSteps.length
+      ?res.protocolSteps
+      :stepsList.map(s=>({text:s.text,source:'template'}));
+     r.steps=res.steps||(typeof formatNumberedLines==='function'?formatNumberedLines(r.protocolSteps.map(s=>s.text)):'');
+     if(!recordTypes(r).includes(k))setRecordTypes([...recordTypes(r),k]);
+     stepsEditMode=false;
+     if($('detailBox'))$('detailBox').open=true;
+     render();mark(true);
+     $('modal').close();
+     toast('已由 AI 按「'+k+'」Protocol 融合当前实验步骤');
+    }finally{
+     btn.disabled=false;btn.textContent='套用到当前实验';
+    }
+   }catch(err){toast('AI 融合 Protocol 失败（'+(err.message||'网络异常')+'），已保留原步骤未覆盖');}
   };
  };
  drawModal(activeKey);
@@ -1542,86 +1568,77 @@ function bindAutoNumberTextarea(id){
 }
 bindAutoNumberTextarea('steps');
 bindAutoNumberTextarea('notes');
-$('sample').onclick=async()=>{if(dirty||r.updated){if(!await loadRecord())return;}if(dirty)return;r.project='项目A';r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';render();mark();$('parse').click()};
+async function ensureAiReady(featureName,{needVision=false,needAsr=false,openLogin=true}={}){
+ const hasCloudSession=Boolean(window.BenchSync?.getServerInfo?.()?.token);
+ if(hasCloudSession&&window.BenchAI&&!window.BenchAI.hasCheckedOk?.()){
+  try{await window.BenchAI.checkServerAi();}catch{}
+ }
+ const ready=needAsr?window.BenchAI?.isAsrReady?.():(needVision?window.BenchAI?.isVisionReady?.():window.BenchAI?.isReady?.());
+ if(ready)return true;
+ if(!hasCloudSession){
+  toast('请先登录账号，立即启用 DeepSeek AI '+featureName);
+  if(openLogin&&!$('modal')?.open)window.BenchSync?.openModal?.();
+  return false;
+ }
+ if(needVision)toast('当前模型未开启视觉识图，请手动填写或联系开发者开启');
+ else if(needAsr)toast('当前模型服务商未提供实时语音转写接口，可使用系统键盘听写（Win + H）');
+ else toast('云端 AI 暂不可用，请检查网络或联系开发者后重试');
+ return false;
+}
+$('sample').onclick=async()=>{
+ if(dirty||r.updated){if(!await loadRecord())return;}
+ if(dirty)return;
+ r.project='项目A';r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';
+ render();mark();
+ if(window.BenchAI?.isReady?.())$('parse').click();
+ else toast('已载入示例记录，请点右上角「登录」后点击「整理记录 →」体验 DeepSeek AI 整理');
+};
 $('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');
  if((r.steps||r.device||r.samples||r.notes||recordTypes(r).length||r.schedule||(r.timeSlots&&r.timeSlots.length))&&!confirm('将根据当前口述重新整理实验类型、步骤、样本、仪器、备注、周期和日内时段，覆盖这几项现有编辑。继续吗？'))return;
- const hasCloudSession=Boolean(window.BenchSync?.getServerInfo?.()?.token);
  const btn=$('parse');
- if(hasCloudSession&&window.BenchAI&&!window.BenchAI.isReady()){
-  btn.disabled=true;btn.textContent='正在连接 AI…';
-  try{await window.BenchAI.checkServerAi();}finally{btn.disabled=false;btn.textContent='整理记录 →';}
- }
- if(window.BenchAI&&window.BenchAI.isReady()){
-  btn.disabled=true;btn.textContent='AI 整理中…';
-  try{
-   const res=await window.BenchAI.organize(r.raw,r.date,{currentTypes:recordTypes(r)});
-   r.expTypes=Array.isArray(res.expTypes)?res.expTypes:(res.expType?[res.expType]:[]);
-   r.expType=res.expType||(r.expTypes[0]||'');
-   r.type=res.type||'';r.samples=res.samples;r.device=res.device;
-   r.protocolSteps=Array.isArray(res.protocolSteps)&&res.protocolSteps.length?res.protocolSteps:null;
-   r.steps=res.steps;r.notes=res.notes;
-   r.timeSlots=Array.isArray(res.timeSlots)?res.timeSlots:[];
-   const aiSched=res.schedule||window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,res.title||r.title)||null;
-   if(res.title&&!r.title)r.title=res.title;
-   if(!r.title)r.title=aiSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));
-   r.schedule=aiSched;
-   const normReag=s=>String(s||'').toLowerCase().replace(/[\s\-_—·.,()（）]+/g,'');
-   let added=0;
-   for(const g of (res.reagents||[])){
-    const gCat=normReag(g.cat),gName=normReag(g.name);
-    const dup=r.items.some(x=>(gCat&&normReag(x.cat)===gCat)||(gName&&normReag(x.name)===gName));
-    if(!dup&&r.items.length<60){r.items.push(Object.assign(item(),g,{use:false}));added++;}
-   }
-   stepsEditMode=false;
-   render();mark();
-   const partsMsg=['AI 已归纳实验并整理步骤'];
-   if(added)partsMsg.push('自动提取 '+added+' 张试剂卡');
-   if(r.schedule)partsMsg.push('写入 '+r.schedule.days+' 天周期日程');
-   if(r.timeSlots.length)partsMsg.push('识别 '+r.timeSlots.length+' 个 24h 时段');
-   toast(partsMsg.join('，'));
-   ($('stepsRich')&&!$('stepsRich').hidden?$('stepsRich'):$('steps'))?.scrollIntoView?.({block:'center'});
-   return;
-  }catch(e){
-   toast('AI 整理失败（'+(e.message||'网络异常')+'），已保留当前记录未覆盖，请稍后重试');
-   return;
-  }finally{
-   btn.disabled=false;btn.textContent='整理记录 →';
+ btn.disabled=true;btn.textContent='准备 AI…';
+ try{
+  if(!(await ensureAiReady('整理记录',{openLogin:true})))return;
+  btn.textContent='AI 整理中…';
+  const res=await window.BenchAI.organize(r.raw,r.date,{currentTypes:recordTypes(r)});
+  r.expTypes=Array.isArray(res.expTypes)?res.expTypes:(res.expType?[res.expType]:[]);
+  r.expType=res.expType||(r.expTypes[0]||'');
+  r.type=res.type||'';r.samples=res.samples;r.device=res.device;
+  r.protocolSteps=Array.isArray(res.protocolSteps)&&res.protocolSteps.length?res.protocolSteps:null;
+  r.steps=res.steps;r.notes=res.notes;
+  r.timeSlots=Array.isArray(res.timeSlots)?res.timeSlots:[];
+  const aiSched=res.schedule||null;
+  if(res.title&&!r.title)r.title=res.title;
+  if(!r.title)r.title=aiSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));
+  r.schedule=aiSched;
+  const normReag=s=>String(s||'').toLowerCase().replace(/[\s\-_—·.,()（）]+/g,'');
+  let added=0;
+  for(const g of (res.reagents||[])){
+   const gCat=normReag(g.cat),gName=normReag(g.name);
+   const dup=r.items.some(x=>(gCat&&normReag(x.cat)===gCat)||(gName&&normReag(x.name)===gName));
+   if(!dup&&r.items.length<60){r.items.push(Object.assign(item(),g,{use:false}));added++;}
   }
+  stepsEditMode=false;
+  render();mark();
+  const partsMsg=['AI 已归纳实验并整理步骤'];
+  if(added)partsMsg.push('自动提取 '+added+' 张试剂卡');
+  if(r.schedule)partsMsg.push('写入 '+r.schedule.days+' 天周期日程');
+  if(r.timeSlots.length)partsMsg.push('识别 '+r.timeSlots.length+' 个 24h 时段');
+  toast(partsMsg.join('，'));
+  ($('stepsRich')&&!$('stepsRich').hidden?$('stepsRich'):$('steps'))?.scrollIntoView?.({block:'center'});
+ }catch(e){
+  toast('AI 整理失败（'+(e.message||'网络异常')+'），已保留当前记录未覆盖，请稍后重试');
+ }finally{
+  btn.disabled=false;btn.textContent='整理记录 →';
  }
- if(hasCloudSession){
-  toast('云端 AI 暂不可用，已保留当前记录未覆盖，请检查网络或联系开发者后重试');
-  return;
- }
- const parsed=parseNotes(r.raw);
- Object.assign(r,parsed);
- const proto=window.BenchProtocols?.getProtocolForTypes?.(r.expTypes||[]);
- if(proto&&window.BenchProtocols?.mergeStepsWithProtocol){
-  r.protocolSteps=window.BenchProtocols.mergeStepsWithProtocol(parsed.steps,proto);
-  r.steps=formatNumberedLines(r.protocolSteps.map(s=>s.text));
- }else{
-  r.protocolSteps=null;
- }
- const userStepsForSched=Array.isArray(r.protocolSteps)&&r.protocolSteps.length
-  ?r.protocolSteps.filter(s=>s.source!=='template').map(s=>s.text).join('\n')
-  :(r.steps||'');
- const parsedSched=window.BenchSchedule?.reconcileScheduleWithSteps
-  ?window.BenchSchedule.reconcileScheduleWithSteps(null,r.raw,userStepsForSched,r.date,r.title)
-  :(window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,r.title)||null);
- const parsedSlots=window.BenchSchedule?.parseTimeSlotsFromText?.(r.raw,r.date)||[];
- r.timeSlots=parsedSlots;
- if(!r.title)r.title=parsedSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));
- r.schedule=parsedSched;
- stepsEditMode=false;
- render();mark();toast(r.schedule?('已整理记录并自动写入 '+r.schedule.days+' 天周期日程（可在「周期日程」查看）'):'已按本机规则归纳并分段，请核对实验类型、样本分组与步骤（点右上角「登录」可自动启用完整 AI 整理）');($('stepsRich')&&!$('stepsRich').hidden?$('stepsRich'):$('steps'))?.scrollIntoView?.({block:'center'})
 };
 function speakText(id,t){if(r.id!==id)return;if(t){r.raw+=(r.raw?'\n':'')+t;$('raw').value=r.raw;mark()}else toast('未识别到语音，可用系统键盘听写')}
 window.voiceResult=speakText;
-const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
 const keyboard=()=>{$('raw').focus();toast('请点系统键盘的麦克风，Windows 可按 Win + H')};
-$('hint').textContent='点击「口述」支持 AI 实时边说边转写，也可用 Win + H';
-$('speak').title='支持 DeepSeek AI 实时边说边转写与系统听写';
-const canWebMic=Boolean(isSecureContext&&(window.BenchAudio?.isSupported?.()||Speech));
+$('hint').textContent='点击「口述」支持 DeepSeek AI 实时边说边转写，也可用 Win + H';
+$('speak').title='支持 DeepSeek AI 实时边说边转写';
+const canWebMic=Boolean(isSecureContext&&window.BenchAudio?.isSupported?.());
 if(!A&&!canWebMic)$('speak').textContent='键盘听写';
 let asrQueueChain=Promise.resolve(),asrPendingChunks=0;
 function updateLiveBar({active=false,elapsed=0,rms=0,statusText=''}={}){
@@ -1654,60 +1671,50 @@ $('speak').onclick=async()=>{
   }
  };
  if(asrRecorder){await stopAsr();return;}
- if(rec){rec.stop();return;}
- if(window.BenchSync?.getServerInfo?.()?.token&&window.BenchAI&&!window.BenchAI.hasCheckedOk()){
-  btn.disabled=true;btn.textContent='连接语音 AI…';
-  try{await window.BenchAI.checkServerAi();}finally{btn.disabled=false;btn.textContent='🎙 口述';}
- }
- if(window.BenchAI?.isAsrReady?.()&&typeof window.BenchAudio?.startLiveStream==='function'){
-  try{
-   const targetId=r.id;
-   asrQueueChain=Promise.resolve();asrPendingChunks=0;
-   let liveFailed=false;
-   asrRecorder=await window.BenchAudio.startLiveStream({
-    maxSec:180,
-    onLevel:(rms,elapsed)=>{
-     if(!asrRecorder)return;
-     updateLiveBar({
-      active:true,elapsed,rms,
-      statusText:asrPendingChunks>0?('正在实时转写（队列 '+asrPendingChunks+' 段）…'):'实时边说边转写中 · 停顿自动上屏'
-     });
-    },
-    onChunk:wav=>{
-     asrPendingChunks++;
-     updateLiveBar({active:true,statusText:'AI 实时转写并上屏中…'});
-     asrQueueChain=asrQueueChain.then(async()=>{
-      try{
-       const txt=await window.BenchAI.transcribeAudio(wav.base64);
-       if(txt&&r.id===targetId){
-        r.raw+=(r.raw?(r.raw.endsWith('\n')?'':' '):'')+txt;
-        $('raw').value=r.raw;
-        $('raw').scrollTop=$('raw').scrollHeight;
-        mark();
-       }
-      }catch(err){
-       if(!liveFailed){liveFailed=true;toast('实时转写异常：'+(err?.message||'请检查网络'));}
-      }finally{
-       asrPendingChunks=Math.max(0,asrPendingChunks-1);
+ if(!(await ensureAiReady('实时语音口述',{needAsr:true,openLogin:true})))return;
+ if(typeof window.BenchAudio?.startLiveStream!=='function')return keyboard();
+ try{
+  const targetId=r.id;
+  asrQueueChain=Promise.resolve();asrPendingChunks=0;
+  let liveFailed=false;
+  asrRecorder=await window.BenchAudio.startLiveStream({
+   maxSec:180,
+   onLevel:(rms,elapsed)=>{
+    if(!asrRecorder)return;
+    updateLiveBar({
+     active:true,elapsed,rms,
+     statusText:asrPendingChunks>0?('正在实时转写（队列 '+asrPendingChunks+' 段）…'):'实时边说边转写中 · 停顿自动上屏'
+    });
+   },
+   onChunk:wav=>{
+    asrPendingChunks++;
+    updateLiveBar({active:true,statusText:'AI 实时转写并上屏中…'});
+    asrQueueChain=asrQueueChain.then(async()=>{
+     try{
+      const txt=await window.BenchAI.transcribeAudio(wav.base64);
+      if(txt&&r.id===targetId){
+       r.raw+=(r.raw?(r.raw.endsWith('\n')?'':' '):'')+txt;
+       $('raw').value=r.raw;
+       $('raw').scrollTop=$('raw').scrollHeight;
+       mark();
       }
-     });
-    },
-    onAutoStop:()=>stopAsr()
-   });
-   btn.classList.add('recording');btn.textContent='⏹ 结束口述';
-   updateLiveBar({active:true,elapsed:0,rms:0.02,statusText:'已连接 DeepSeek 实时口述 · 请开始说话'});
-   return;
-  }catch(err){
-   asrRecorder=null;btn.classList.remove('recording');btn.textContent='🎙 口述';
-   updateLiveBar({active:false});
-   if(err?.name==='NotAllowedError'){toast('未授予麦克风权限，已尝试切换系统听写');}
-  }
+     }catch(err){
+      if(!liveFailed){liveFailed=true;toast('实时转写异常：'+(err?.message||'请检查网络'));}
+     }finally{
+      asrPendingChunks=Math.max(0,asrPendingChunks-1);
+     }
+    });
+   },
+   onAutoStop:()=>stopAsr()
+  });
+  btn.classList.add('recording');btn.textContent='⏹ 结束口述';
+  updateLiveBar({active:true,elapsed:0,rms:0.02,statusText:'已连接 DeepSeek 实时口述 · 请开始说话'});
+ }catch(err){
+  asrRecorder=null;btn.classList.remove('recording');btn.textContent='🎙 口述';
+  updateLiveBar({active:false});
+  if(err?.name==='NotAllowedError')toast('未授予麦克风权限，请在浏览器设置中允许麦克风，或改用系统键盘听写（Win + H）');
+  else toast('无法启动实时口述：'+(err?.message||'请检查麦克风设备'));
  }
- if(!Speech)return keyboard();
- const id=r.id;rec=new Speech();rec.lang='zh-CN';rec.continuous=true;
- rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)speakText(id,e.results[i][0].transcript)};
- rec.onerror=keyboard;rec.onend=()=>{rec=null;btn.textContent='🎙 口述'};
- try{rec.start();btn.textContent='■ 结束'}catch{rec=null;keyboard()}
 };
 function matchItem(x){
  const eq=(s,t)=>s.toLowerCase().trim()===t.toLowerCase().trim();
@@ -1716,7 +1723,26 @@ function matchItem(x){
  if(saved)return [saved.cat,saved.brand,saved.name,''];
  return catalog.find(c=>eq(x.cat,c[0])&&(!x.brand||eq(x.brand,c[1])||(/^CST$/i.test(x.brand)&&c[1].startsWith('Cell '))))
 }
-function fill(x){const vals=labelData(x.ocr);for(const k in vals){if(/\[object Object\]/i.test(String(x[k]||'')))x[k]='';if(vals[k]&&!x[k])x[k]=vals[k]}x.use=false;mark();items()}
+async function fill(x){
+ if(!String(x.ocr||'').trim())return toast('请先输入或拍照识别标签文字');
+ if(!(await ensureAiReady('提取标签字段',{openLogin:true})))return;
+ setCardStatus(x,'AI 正在解析标签字段…');
+ try{
+  const vals=await window.BenchAI.parseLabelText(x.ocr);
+  if(!r.items.includes(x))return;
+  for(const k of ['brand','name','cat','lot','spec']){
+   if(/\[object Object\]/i.test(String(x[k]||'')))x[k]='';
+   if(vals[k])x[k]=vals[k];
+  }
+  x.use=false;
+  setCardStatus(x,'AI 已从文本提取标签字段，请核对。');
+  mark();items();
+ }catch(err){
+  const msg=err?.message||'请求失败';
+  setCardStatus(x,'AI 标签提取失败（'+msg+'），请重试或手动填写。');
+  toast('AI 标签提取失败：'+msg);
+ }
+}
 function items(){
  $('items').replaceChildren();
  if($('itemCount')){$('itemCount').hidden=!r.items.length;$('itemCount').textContent=String(r.items.length);}
@@ -1877,52 +1903,47 @@ async function drainOcrQueue(){
  }finally{ocrBusy=false;}
 }
 async function runOcrOne(x){
- let w,aiErr='';const src=x.photo;
+ const src=x.photo;
  const status=t=>setCardStatus(x,t);
+ const hasCloudSession=Boolean(window.BenchSync?.getServerInfo?.()?.token);
+ const ready=await ensureAiReady('拍照识图',{needVision:true,openLogin:true});
+ if(!ready){
+  if(!r.items.includes(x)||src!==x.photo)return;
+  status(!hasCloudSession?'请先登录账号以启用 AI 识图，登录后点「重新识别」即可自动提取。':'当前模型未开启视觉识图，请手动填写或联系开发者开启。');
+  return;
+ }
+ status('AI 正在识别试剂标签…');
  try{
-  if(window.BenchAI&&window.BenchAI.isVisionReady()){
-   status('AI 正在识别试剂标签…');
-   try{
-    const v=await window.BenchAI.vision(src);
-    if(!r.items.includes(x)||src!==x.photo)return;
-    const list=Array.isArray(v?.items)&&v.items.length?v.items:[v];
-    const first=list[0]||{brand:'',name:'',cat:'',lot:'',spec:'',ocr:''};
-    x.ocr=first.ocr||[first.brand,first.name,first.cat,first.lot,first.spec].filter(Boolean).join('\n');
-    for(const k of ['brand','name','cat','lot','spec']){
-     if(/\[object Object\]/i.test(String(x[k]||'')))x[k]='';
-     if(first[k])x[k]=first[k];
-    }
-    x.use=false;
-    let added=0,insertAt=r.items.indexOf(x)+1;
-    for(const g of list.slice(1)){
-     if(r.items.length>=60)break;
-     const dup=r.items.some(y=>(g.cat&&y.cat&&y.cat.toLowerCase()===g.cat.toLowerCase())||(g.name&&y.name&&y.name.toLowerCase()===g.name.toLowerCase()&&(!g.brand||!y.brand||y.brand.toLowerCase()===g.brand.toLowerCase())));
-     if(dup)continue;
-     r.items.splice(insertAt++,0,Object.assign(item(),{
-      brand:g.brand||'',name:g.name||'',cat:g.cat||'',lot:g.lot||'',spec:g.spec||'',
-      ocr:g.ocr||[g.brand,g.name,g.cat,g.lot,g.spec].filter(Boolean).join('\n'),
-      photo:src,use:false
-     }));
-     added++;
-    }
-    mark();items();
-    status(added?'AI 识别出 '+(added+1)+' 瓶试剂，已自动拆分为 '+(added+1)+' 张试剂卡，请逐张核对。':(x.ocr?'AI 已提取标签字段，请与照片核对。':'未读出文字，请补拍或手填。'));
-    if(added)toast('识别到 '+(added+1)+' 瓶试剂，已自动拆分为 '+(added+1)+' 张试剂卡');
-    return;
-   }catch(err){
-    aiErr=err?.message||'请求失败';
-    toast('AI 识图失败（'+aiErr+'），已改用本机离线 OCR');
-    status('AI 识图失败（'+aiErr+'），正在切换本机离线 OCR…');
-   }
+  const v=await window.BenchAI.vision(src);
+  if(!r.items.includes(x)||src!==x.photo)return;
+  const list=Array.isArray(v?.items)&&v.items.length?v.items:[v];
+  const first=list[0]||{brand:'',name:'',cat:'',lot:'',spec:'',ocr:''};
+  x.ocr=first.ocr||[first.brand,first.name,first.cat,first.lot,first.spec].filter(Boolean).join('\n');
+  for(const k of ['brand','name','cat','lot','spec']){
+   if(/\[object Object\]/i.test(String(x[k]||'')))x[k]='';
+   if(first[k])x[k]=first[k];
   }
-  status((aiErr?'AI 识图失败（'+aiErr+'），':'')+'正在加载本机识别组件…');const base=new URL('vendor/',location.href).href;
-  w=await Tesseract.createWorker(['eng','chi_sim'],1,{langPath:base.slice(0,-1),corePath:base+'core.wasm.js',workerPath:base+'worker.min.js',workerBlobURL:!!A,cacheMethod:'none',logger:m=>{if(m.status==='recognizing text')status((aiErr?'AI 识图失败，':'')+'正在读标签 '+Math.round(m.progress*100)+'%')}});
-  await w.setParameters({tessedit_pageseg_mode:'6'});
-  const result=await w.recognize(src);if(!r.items.includes(x)||src!==x.photo)return;
-  x.ocr=result.data.text.trim();fill(x);
-  status(aiErr?('AI 识图失败（'+aiErr+'），当前为本机离线 OCR 兜底结果（对反光/曲面瓶身识别率较低，请确认已登录账号或点重新识别）。'):(x.ocr?'已提取候选，请与照片核对。':'未读出文字，请补拍或手填。'))
- }catch(e){status((aiErr?'AI 识图失败（'+aiErr+'），':'')+'本机识别失败，可手动输入或重新识别。');console.error(e)}
- finally{if(w)w.terminate()}
+  x.use=false;
+  let added=0,insertAt=r.items.indexOf(x)+1;
+  for(const g of list.slice(1)){
+   if(r.items.length>=60)break;
+   const dup=r.items.some(y=>(g.cat&&y.cat&&y.cat.toLowerCase()===g.cat.toLowerCase())||(g.name&&y.name&&y.name.toLowerCase()===g.name.toLowerCase()&&(!g.brand||!y.brand||y.brand.toLowerCase()===g.brand.toLowerCase())));
+   if(dup)continue;
+   r.items.splice(insertAt++,0,Object.assign(item(),{
+    brand:g.brand||'',name:g.name||'',cat:g.cat||'',lot:g.lot||'',spec:g.spec||'',
+    ocr:g.ocr||[g.brand,g.name,g.cat,g.lot,g.spec].filter(Boolean).join('\n'),
+    photo:src,use:false
+   }));
+   added++;
+  }
+  mark();items();
+  status(added?'AI 识别出 '+(added+1)+' 瓶试剂，已自动拆分为 '+(added+1)+' 张试剂卡，请逐张核对。':(x.ocr?'AI 已提取标签字段，请与照片核对。':'未读出文字，请补拍或手填。'));
+  if(added)toast('识别到 '+(added+1)+' 瓶试剂，已自动拆分为 '+(added+1)+' 张试剂卡');
+ }catch(err){
+  const aiErr=err?.message||'请求失败';
+  toast('AI 识图失败（'+aiErr+'），请点「重新识别」重试');
+  if(r.items.includes(x)&&src===x.photo)status('AI 识图失败（'+aiErr+'），请点「重新识别」重试，或手动填写。');
+ }
 }
 let calView=(()=>{try{const v=localStorage.getItem('bench.ui.calView');return ['month','week','day'].includes(v)?v:'month';}catch{return 'month';}})();
 let calDate=todayIso(),currentView='entry';
@@ -2316,22 +2337,23 @@ function sameRef(a,b){
  return a.title===b.title;
 }
 function writing(){
- const extra=$('refExtra')?.value||'';
- const localSum=window.BenchPubMed?.summarizeLocal?.(r,extra);
- const summary=r.expSummary||localSum;
+ const summary=r.expSummary||null;
  const fpNow=window.BenchPubMed?.computeFingerprint?.(r)||'';
  const isStale=Boolean(r.refCandidates?.length&&r.refFingerprint&&fpNow&&r.refFingerprint!==fpNow);
+ const aiOn=Boolean(window.BenchAI&&window.BenchAI.isReady());
  if($('refSummary')){
   if(summary){
    const chips=(summary.reagentTerms||[]).slice(0,10).map(t=>'<span class="tagChip">'+esc(t)+'</span>').join('');
    const enSuffix=summary.experimentNameEn&&!String(summary.experimentNameZh||'').includes(summary.experimentNameEn)?'（'+summary.experimentNameEn+'）':'';
-   $('refSummary').innerHTML='<p class="syncStatus" style="margin:0"><b>系统自动归纳：</b>'+esc(summary.experimentNameZh)+esc(enSuffix)+'</p>'+(chips?'<div style="margin-top:6px"><small class="sub">提取试剂/关键词：</small>'+chips+'</div>':'<p class="sub" style="margin-top:4px">暂未提取到特定英文试剂词，将按实验方法检索。</p>')+(isStale?'<p class="warn" style="margin-top:8px">实验步骤或已核对试剂已修改，建议点击下方按钮重新检索最新的 PubMed Methods 片段。</p>':'');
+   $('refSummary').innerHTML='<p class="syncStatus" style="margin:0"><b>AI 自动归纳：</b>'+esc(summary.experimentNameZh)+esc(enSuffix)+'</p>'+(chips?'<div style="margin-top:6px"><small class="sub">提取试剂/关键词：</small>'+chips+'</div>':'<p class="sub" style="margin-top:4px">将按实验方法英文名检索。</p>')+(isStale?'<p class="warn" style="margin-top:8px">实验步骤或已核对试剂已修改，建议点击下方按钮重新检索最新的 PubMed Methods 片段。</p>':'');
+  }else if(r.steps.trim()||r.raw.trim()){
+   $('refSummary').innerHTML='<p class="sub" style="margin:0">'+(aiOn?'点击「检索文献」将由 DeepSeek AI 提炼英文检索词并匹配 PubMed 高水平文献。':'请先登录账号以启用 DeepSeek AI 文献策略提炼与 PubMed 检索。')+'</p>';
   }else{
-   $('refSummary').innerHTML='<p class="sub" style="margin:0">请先填写实验过程与试剂信息。</p>';
+   $('refSummary').innerHTML='<p class="sub" style="margin:0">请先在「实验记录」填写或整理实验过程与试剂信息。</p>';
   }
  }
  if(!Array.isArray(r.refCandidates)||!r.refCandidates.length){
-  $('refs').innerHTML='<p class="sub">尚未匹配 PubMed 参考片段。点击上方「检索文献」将自动检索高影响因子期刊并提取最相近的 Methods 小节；也可直接勾选下方确认后撰写。</p>';
+  $('refs').innerHTML='<p class="sub">尚未匹配 PubMed 参考片段。点击上方「检索文献」将由 AI 检索高影响因子期刊并提取最相近的 Methods 小节；也可直接勾选下方确认后撰写。</p>';
  }else{
   $('refs').innerHTML=r.refCandidates.map((p,n)=>{
    const checked=sameRef(r.refPaper,p);
@@ -2342,8 +2364,7 @@ function writing(){
  }
  $('refs').onchange=e=>{const idx=Number(e.target.value);if(r.refCandidates?.[idx]){r.refPaper=r.refCandidates[idx];mark();writing()}};
  const missing=[!r.samples&&'样本',!r.steps.trim()&&'过程',!r.device&&'仪器',r.items.some(x=>!x.use)&&'未核对的试剂'].filter(Boolean);
- const aiOn=window.BenchAI&&window.BenchAI.isReady();
- $('review').textContent=(missing.length?'未纳入或缺失：'+missing.join('、')+'。':'')+(aiOn?'已启用 AI 科学撰写，严禁编造未记录参数。':'当前为本机离线模板（未登录时英文模式需手动翻译），点右上角「登录」登录账号后即可直接启用 AI 撰写投稿级 Methods。')+(r.previous&&!r.draft?' 原稿已过期，重新生成后可查看旧稿。':'');
+ $('review').textContent=(missing.length?'未纳入或缺失：'+missing.join('、')+'。':'')+(aiOn?'已启用 DeepSeek AI 科学撰写，严禁编造未记录参数。':'请先点击右上角「登录」登录后即可启用 DeepSeek AI 撰写投稿级中/英文 Methods。')+(r.previous&&!r.draft?' 原稿已过期，重新生成后可查看旧稿。':'');
  $('ok').checked=r.ok;$('draft').value=r.draft;$('out').hidden=!r.draft;$('citation').innerText=source(r);
  if(Array.isArray(r.aiMissing)&&r.aiMissing.length&&r.draft){
   const box=document.createElement('div');box.className='missingBox';
@@ -2357,12 +2378,16 @@ async function runPubmedSearch(force=false){
  if(pubmedBusy){if(force)toast('正在检索 PubMed，请稍候…');return;}
  const fp=window.BenchPubMed.computeFingerprint(r);
  if(!force&&(lastAutoPubmedKey===(r.id+'|'+fp)||r.refCandidates?.length||(!r.steps.trim()&&!r.raw.trim())))return;
+ if(!(await ensureAiReady('检索文献',{openLogin:force}))){
+  if($('refStatus')){$('refStatus').className='sub';$('refStatus').textContent='请先登录账号以启用 DeepSeek AI 提炼检索词并匹配 PubMed 文献。';}
+  return;
+ }
  lastAutoPubmedKey=r.id+'|'+fp;
  const recId=r.id,extra=$('refExtra')?.value?.trim()||'';
  pubmedBusy=true;
  const btn=$('searchPubmed'),st=$('refStatus');
  if(btn){btn.disabled=true;btn.textContent='PubMed 检索中…';}
- if(st){st.className='syncStatus';st.textContent='正在总结实验并检索 PubMed 高分文献…';}
+ if(st){st.className='syncStatus';st.textContent='正在由 AI 总结实验并检索 PubMed 高分文献…';}
  try{
   const out=await window.BenchPubMed.searchMethodsReferences(r,{
    extraKeywords:extra,
@@ -2384,9 +2409,10 @@ async function runPubmedSearch(force=false){
   mark(Boolean(r.draft&&prevId!==nextId));
   writing();
  }catch(e){
+  lastAutoPubmedKey='';
   if(r.id===recId&&$('refStatus')){
    $('refStatus').className='errText';
-   $('refStatus').textContent='PubMed 检索失败：'+(e.message||'请检查网络')+'（仍可直接基于本机记录生成 Methods）';
+   $('refStatus').textContent='PubMed 检索失败：'+(e.message||'请检查网络后重试')+'（仍可直接基于本机记录用 AI 撰写 Methods）';
   }
  }finally{
   pubmedBusy=false;
@@ -2399,33 +2425,31 @@ $('generate').onclick=async()=>{
  const userStepLines=(Array.isArray(r.protocolSteps)&&r.protocolSteps.length)
   ?r.protocolSteps.filter(s=>s.source!=='template').map(s=>s.text)
   :String(r.steps||'').split('\n');
- if(!userStepLines.some(v=>v.trim()&&sentence(v.trim(),false)))return toast('请在「实验步骤」中至少补充 1 条实操步骤（待补标准模板不会写入 Methods）');
+ const stripPrefix=typeof stripLineNumberPrefix==='function'?stripLineNumberPrefix:(s=>String(s||'').trim());
+ if(!userStepLines.some(v=>stripPrefix(v).trim().length>0))return toast('请在「实验步骤」中至少补充 1 条实操步骤（待补标准模板不会写入 Methods）');
  if(!r.ok)return toast('请先核对并勾选确认');
- if(window.BenchAI&&window.BenchAI.isReady()){
-  if(r.draft&&!confirm('AI 重新生成将替换当前修改，继续吗？'))return;
-  if(r.draft)r.previous=r.draft;
-  const btn=$('generate');btn.disabled=true;btn.textContent='AI 正在撰写 Methods…';
-  try{
-   const res=await window.BenchAI.generateMethods(r,r.refPaper);
-   r.draft=res.draft;r.aiMissing=res.missing;mark(false);writing();$('draft').scrollIntoView({block:'center'});
-   return;
-  }catch(e){
-   toast('AI 生成失败（'+(e.message||'网络异常')+'），已切换本机模板');
-  }finally{
-   btn.disabled=false;btn.textContent='根据已核对的记录生成';
-  }
+ if(!(await ensureAiReady('撰写 Methods',{openLogin:true})))return;
+ if(r.draft&&!confirm('AI 重新生成将替换当前修改，继续吗？'))return;
+ const prevDraft=r.draft;
+ const btn=$('generate');btn.disabled=true;btn.textContent='AI 正在撰写 Methods…';
+ try{
+  const res=await window.BenchAI.generateMethods(r,r.refPaper);
+  if(prevDraft)r.previous=prevDraft;
+  r.draft=res.draft;r.aiMissing=res.missing;mark(false);writing();$('draft').scrollIntoView({block:'center'});
+ }catch(e){
+  toast('AI 撰写失败（'+(e.message||'网络异常')+'），已保留原稿未覆盖，请稍后重试');
+ }finally{
+  btn.disabled=false;btn.textContent='根据已核对的记录生成';
  }
- const cleanRecForMethod=Object.assign({},r,{steps:userStepLines.join('\n')});
- if(r.draft&&r.draft!==method(cleanRecForMethod)){if(!confirm('重新生成将替换当前修改，继续吗？'))return;r.previous=r.draft}
- r.aiMissing=[];r.draft=method(cleanRecForMethod);mark(false);writing();$('draft').scrollIntoView({block:'center'})
 };
 if(A)document.addEventListener('click',e=>{
  const a=e.target.closest('a');if(a&&a.href.startsWith('https://')&&a.origin!==location.origin){e.preventDefault();A.browse(a.href)}
 });
 function external(url){if(A)A.browse(url);else window.open(url,'_blank','noopener,noreferrer')}
 $('more').onclick=()=>{
- const sum=r.expSummary||window.BenchPubMed?.summarizeLocal?.(r,$('refExtra')?.value||'');
- external(sum?.pubmedWebUrl||('https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent(techNamePair(r).en)));
+ const extra=$('refExtra')?.value?.trim()||'';
+ const qUrl=r.expSummary?.pubmedWebUrl||('https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent(extra||techNamePair(r).en));
+ external(qUrl);
 };
 function download(bytes,name,type){
  if(A){let b='';for(let n=0;n<bytes.length;n+=16000)b+=String.fromCharCode(...bytes.subarray(n,n+16000));A.writeFile(name,btoa(b));return}

@@ -148,8 +148,9 @@
 
  function sanitizeRecord(doc){
   const str=v=>typeof v==='string'?v:String(v??'');
-  const inferredType=(typeof inferExperimentType==='function'?inferExperimentType(doc.expType).legacyType:'');
-  const type=['WB','CF','IF'].includes(doc.type)?doc.type:(['WB','CF','IF'].includes(inferredType)?inferredType:'WB');
+  const firstExp=str(doc.expType)||(Array.isArray(doc.expTypes)?str(doc.expTypes[0]):'');
+  const inferredType=firstExp==='体外实验-WB'?'WB':(firstExp==='体外实验-IF与共聚焦'?'IF':'');
+  const type=['WB','CF','IF'].includes(doc.type)?doc.type:(inferredType||'WB');
   const ref=doc.ref===1?1:0;
   const lang=doc.lang==='en'?'en':'zh';
   const out={

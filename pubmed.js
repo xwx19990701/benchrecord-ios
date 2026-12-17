@@ -28,29 +28,6 @@
  const TIER1_QUERY='("Nature"[Journal] OR "Science"[Journal] OR "Cell"[Journal])';
  const TIER2_3_QUERY='("Nat Commun"[Journal] OR "Sci Adv"[Journal] OR "Nat Cell Biol"[Journal] OR "Nat Methods"[Journal] OR "Nat Med"[Journal] OR "Nat Biotechnol"[Journal] OR "Mol Cell"[Journal] OR "Immunity"[Journal] OR "Cell Rep"[Journal] OR "Proc Natl Acad Sci U S A"[Journal] OR "EMBO J"[Journal] OR "Nucleic Acids Res"[Journal] OR "J Clin Invest"[Journal] OR "J Exp Med"[Journal] OR "eLife"[Journal])';
 
- // Minimal domain-neutral offline translation helper ONLY used as fallback when AI is offline
- const OFFLINE_ZH_GLOSSARY=[
-  [/\bPD-?1\b/i,['anti-PD-1','PD-1']],
-  [/\bPD-?L1\b/i,['anti-PD-L1','PD-L1']],
-  [/\bCTLA-?4\b/i,['anti-CTLA-4','CTLA-4']],
-  [/小鼠|裸鼠/i,['mice','mouse']],
-  [/肿瘤|荷瘤|瘤体/i,['tumor']],
-  [/腹腔注射|腹腔给药/i,['intraperitoneal','i.p.']],
-  [/皮下注射|皮下接种/i,['subcutaneous']],
-  [/尾静脉/i,['intravenous','i.v.']],
-  [/给药|治疗|注射/i,['treated','administered']],
-  [/共聚焦|confocal/i,['confocal microscopy']],
-  [/免疫荧光|\bIF\b|immunofluorescence/i,['immunofluorescence']],
-  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|\bPVDF\b/i,['Western blotting','immunoblotting']],
-  [/\bRT-?qPCR\b|\bqPCR\b|荧光定量/i,['RT-qPCR','qPCR']],
-  [/流式|\bFACS\b|flow\s*cytometr/i,['flow cytometry']],
-  [/免疫组化|\bIHC\b/i,['immunohistochemistry']],
-  [/免疫共沉淀|\bCo-?IP\b/i,['immunoprecipitation']],
-  [/单细胞|single[- ]?cell/i,['single-cell RNA']],
-  [/测序|\bRNA-?seq\b/i,['RNA sequencing']],
-  [/抗体|antibody/i,['antibody']]
- ];
-
  const STOPWORDS=new Set(['with','from','that','this','were','was','are','and','for','the','using','used','into','buffer','solution','sample','samples','method','methods','min','hour','hours','days','day','week','weeks','study','studies','experiment','experiments','experimental','procedure','procedures','protocol','performed','followed','lot','cat','win','rab','mab','igg','cell','cells','ctrl','treat']);
 
  let lastNcbiCallAt=0;
@@ -93,94 +70,49 @@
   return out;
  }
 
- function summarizeLocal(record,extraKeywords){
-  const items=(record?.items||[]);
-  const activeItems=items.some(x=>x.use)?items.filter(x=>x.use):items;
-  const itemText=activeItems.map(x=>[x.name,x.brand,x.cat,x.actual,x.spec].filter(Boolean).join(' ')).join('\n');
-  const fullText=[record?.expType,record?.title,record?.steps,record?.raw,record?.samples,record?.device,itemText,extraKeywords].filter(Boolean).join('\n');
-
-  const expStr=String(record?.expType||'').trim();
-  const enMatch=(expStr.match(/\(([A-Za-z][^)]+)\)/)||[])[1]||(expStr.match(/[A-Za-z][A-Za-z0-9\s\-/]{2,45}/)||[])[0]||'';
-  const methodAliases=[];
-  if(enMatch)addUnique(methodAliases,enMatch.trim());
-
-  const reagentTerms=[];
+ async function summarizeExperiment(record,extraKeywords){
+  if(!window.BenchAI?.planPubMed||!window.BenchAI.isReady()){
+   throw Object.assign(new Error('请先登录账号以启用 AI 文献检索'),{code:'AI_AUTH_REQUIRED'});
+  }
   const extraList=splitExtraKeywords(extraKeywords);
+  const aiPlan=await window.BenchAI.planPubMed(record,extraKeywords);
+  if(!aiPlan||typeof aiPlan!=='object'){
+   throw new Error('AI 未返回有效的文献检索策略，请重试');
+  }
+  const sectionKeywords=[];
+  if(Array.isArray(aiPlan.sectionKeywords)){
+   for(const s of aiPlan.sectionKeywords)if(!/[\u3400-\u9fff]/.test(String(s||'')))addUnique(sectionKeywords,s);
+  }
+  const reagentTerms=[];
   for(const ex of extraList)if(!/[\u3400-\u9fff]/.test(ex))for(const v of expandBioVariants(ex))addUnique(reagentTerms,v);
-
-  for(const it of activeItems){
-   if(it.brand&&!/[\u3400-\u9fff]/.test(it.brand))addUnique(reagentTerms,it.brand);
-   if(it.cat&&/^[A-Za-z0-9-]{3,18}$/.test(it.cat.trim()))addUnique(reagentTerms,it.cat.trim());
-   if(it.name){
-    const toks=it.name.match(/\b[A-Za-z][A-Za-z0-9-]{2,20}\b/g)||[];
-    for(const tok of toks)if(!STOPWORDS.has(tok.toLowerCase()))for(const v of expandBioVariants(tok))addUnique(reagentTerms,v);
-   }
+  if(Array.isArray(aiPlan.coreTerms)){
+   for(const t of aiPlan.coreTerms)if(!/[\u3400-\u9fff]/.test(String(t||'')))for(const v of expandBioVariants(t))addUnique(reagentTerms,v);
   }
-
-  for(const [re,words] of OFFLINE_ZH_GLOSSARY){
-   if(re.test(fullText)){
-    for(const w of words)addUnique(reagentTerms,w);
-   }
+  const aiQueries=Array.isArray(aiPlan.queries)
+   ?aiPlan.queries.map(q=>String(q||'').trim()).filter(q=>q&&!/[\u3400-\u9fff]/.test(q))
+   :[];
+  if(!reagentTerms.length&&!aiQueries.length){
+   throw new Error('AI 未返回有效英文检索词，请补充英文关键词或稍后重试');
   }
-
-  const textTokens=fullText.match(/\b[A-Za-z][A-Za-z0-9-]{1,18}\b/g)||[];
-  for(const tok of textTokens){
-   if(!STOPWORDS.has(tok.toLowerCase())&&!/^(WB|IF|CF|OTHER|BR|day\d*)$/i.test(tok)){
-    for(const v of expandBioVariants(tok))addUnique(reagentTerms,v);
-   }
-  }
-
-  const zhName=expStr||record?.title||record?.schedule?.label||'实验操作';
-  const enName=enMatch||methodAliases[0]||reagentTerms.slice(0,2).join(' ')||'Experimental procedure';
-  const summaryText='识别实验：'+zhName+'；检索关键词：'+(reagentTerms.length?reagentTerms.slice(0,8).join('、'):'（等待 AI 或补充英文检索词）');
-  const webTerms=[...methodAliases,...reagentTerms].filter(t=>t&&!/[\u3400-\u9fff]/.test(t)).slice(0,4);
-  const webTerm=webTerms.length
-   ?'("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal] OR "Nat Commun"[Journal] OR "Sci Adv"[Journal]) AND ('+webTerms.map(t=>'"'+t+'"').join(' AND ')+')'
-   :'("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal])';
-
+  const zhName=String(aiPlan.experimentNameZh||record?.title||record?.expType||'实验操作').trim();
+  const enName=String(aiPlan.experimentNameEn||reagentTerms.slice(0,2).join(' ')||'Experimental procedure').trim();
+  const summaryText=String(aiPlan.summaryText||('AI 识别实验：'+zhName+'；检索关键词：'+reagentTerms.slice(0,8).join('、'))).trim();
+  const wt=reagentTerms.filter(t=>!/[\u3400-\u9fff]/.test(t)).slice(0,4);
+  const webTerm=wt.length
+   ?'("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal] OR "Nat Commun"[Journal] OR "Sci Adv"[Journal]) AND '+wt.map(t=>'"'+t+'"').join(' AND ')
+   :(aiQueries[0]||'("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal])');
   return {
    experimentNameZh:zhName,
    experimentNameEn:enName,
-   methodAliases:methodAliases.slice(0,6),
-   sectionKeywords:[],
-   reagentTerms:reagentTerms.slice(0,12),
+   methodAliases:enName?[enName]:[],
+   sectionKeywords:sectionKeywords.slice(0,8),
+   reagentTerms:reagentTerms.slice(0,14),
    extraTerms:extraList,
-   aiQueries:[],
+   aiQueries,
    summaryText,
    pubmedWebUrl:'https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent(webTerm),
    fingerprint:computeFingerprint(record)
   };
- }
-
- async function summarizeExperiment(record,extraKeywords){
-  const local=summarizeLocal(record,extraKeywords);
-  if(window.BenchAI?.planPubMed&&window.BenchAI.isReady()){
-   try{
-    const aiPlan=await window.BenchAI.planPubMed(record,extraKeywords,local);
-    if(aiPlan){
-     if(aiPlan.experimentNameZh)local.experimentNameZh=aiPlan.experimentNameZh;
-     if(aiPlan.experimentNameEn)local.experimentNameEn=aiPlan.experimentNameEn;
-     if(Array.isArray(aiPlan.sectionKeywords)){
-      for(const s of aiPlan.sectionKeywords)if(!/[\u3400-\u9fff]/.test(String(s||'')))addUnique(local.sectionKeywords,s);
-     }
-     if(Array.isArray(aiPlan.coreTerms)){
-      const merged=[...local.extraTerms.filter(x=>!/[\u3400-\u9fff]/.test(x))];
-      for(const t of aiPlan.coreTerms)if(!/[\u3400-\u9fff]/.test(String(t||'')))for(const v of expandBioVariants(t))addUnique(merged,v);
-      for(const t of local.reagentTerms)addUnique(merged,t);
-      local.reagentTerms=merged.slice(0,14);
-     }
-     if(Array.isArray(aiPlan.queries)){
-      local.aiQueries=aiPlan.queries.map(q=>String(q||'').trim()).filter(q=>q&&!/[\u3400-\u9fff]/.test(q));
-     }
-     if(aiPlan.summaryText)local.summaryText=aiPlan.summaryText;
-     const wt=local.reagentTerms.filter(t=>!/[\u3400-\u9fff]/.test(t)).slice(0,3);
-     if(wt.length){
-      local.pubmedWebUrl='https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent('("Nature"[Journal] OR "Cell"[Journal] OR "Science"[Journal] OR "Nat Commun"[Journal] OR "Sci Adv"[Journal]) AND '+wt.map(t=>'"'+t+'"').join(' AND '));
-     }
-    }
-   }catch{}
-  }
-  return local;
  }
 
  async function rawFetchText(url){
@@ -570,7 +502,6 @@
  window.BenchPubMed={
   classifyJournal,
   computeFingerprint,
-  summarizeLocal,
   summarizeExperiment,
   searchMethodsReferences
  };

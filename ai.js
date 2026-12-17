@@ -86,10 +86,6 @@
    spec:cleanField(obj?.spec),
    ocr:/\[object Object\]/i.test(rawOcr)?'':rawOcr
   };
-  if(out.ocr&&typeof labelData==='function'){
-   const parsed=labelData(out.ocr);
-   for(const k of ['brand','name','cat','lot','spec'])if(!out[k]&&parsed[k])out[k]=parsed[k];
-  }
   if(!out.ocr)out.ocr=[out.brand,out.name,out.cat,out.lot,out.spec].filter(Boolean).join('\n');
   return out;
  }
@@ -244,8 +240,8 @@
   return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload},115000);
  }
 
-  const ORGANIZE_PROMPT_VER='v3.1.1';
-  const ORG_CACHE_KEY='bench.ai.orgCache.v311';
+  const ORGANIZE_PROMPT_VER='v3.2.0';
+  const ORG_CACHE_KEY='bench.ai.orgCache.v320';
   const orgMemCache=new Map();
   function readOrgCache(key){
    if(orgMemCache.has(key))return orgMemCache.get(key);
@@ -272,15 +268,72 @@
 
   const ORGANIZE_SYS=
    '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"样本或分组（多组用顿号、分隔，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":{"startDate":"YYYY-MM-DD","days":20,"label":"≤16字计划名","rules":[{"kind":"days","days":[1],"task":"操作名"},{"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"操作名"}]},"timeSlots":[]}\n'+
+   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"样本或分组（多组用顿号、分隔，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"protocolSteps":null,"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":{"startDate":"YYYY-MM-DD","days":20,"label":"≤16字计划名","rules":[{"kind":"days","days":[1],"task":"操作名"},{"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"操作名"}]},"timeSlots":[]}\n'+
    '严格规则：\n'+
    '1. title 必须精简概括（不超过 12 个汉字，如“饮食干预+PD1荷瘤”“GAPDH 蛋白 WB”）。\n'+
-   '2. expTypes 必须是数组！一条记录可能依次包含多个实验（如先做体内小鼠、再取瘤做流式），请按实验流程先后顺序列出全部匹配的类型，严格使用五大类格式：体内实验(-小鼠/-大鼠/-活体成像/-行为学/-其他动物)、体外实验(-WB/-qPCR/-流式/-ELISA/-细胞培养/-转染与病毒/-增殖与凋亡/-共培养与代谢/-IF与共聚焦/-IHC与切片/-Co-IP与ChIP/-核酸蛋白提取)、数据分析(-转录组/-单细胞/-代谢组/-蛋白组/-生信与统计)、临床样本(-IHC/-流式分选/-血常规与生化/-样本库处理)、其他(-微生物与药敏/-电镜与结构/-其他实验)。\n'+
-   '3. steps（用于直接打印对照执行的完整「实验步骤」）：多日周期方案（如 20–21 天饮食干预+造模+隔天给药+测瘤+收瘤）必须按 Day 1 至终点的时间顺序完整、清晰、一步一步写出整个周期各阶段要做的全部客观操作（如“Day 1：……”“Day 7：……”“Day 12/14/16/18：……”“Day 20：……”），保留浓度/剂量/时间/温度/体积等精确参数。若附带标准 Protocol 阶段，请输出 protocolSteps([{"text":"...","source":"user"|"template"}])，对应阶段改写为实操标 "user"，未提及阶段留模板标 "template"，原文多出的各天操作全保留标 "user"。\n'+
+   '2. expTypes 必须是数组！一条记录可能依次包含多个实验（如先做体内小鼠、再取瘤做流式），请由你独立判断并按实验流程先后顺序列出全部匹配类型，严格使用五大类格式：体内实验(-小鼠/-大鼠/-活体成像/-行为学/-其他动物)、体外实验(-WB/-qPCR/-流式/-ELISA/-细胞培养/-转染与病毒/-增殖与凋亡/-共培养与代谢/-IF与共聚焦/-IHC与切片/-Co-IP与ChIP/-核酸蛋白提取)、数据分析(-转录组/-单细胞/-代谢组/-蛋白组/-生信与统计)、临床样本(-IHC/-流式分选/-血常规与生化/-样本库处理)、其他(-微生物与药敏/-电镜与结构/-其他实验)。\n'+
+   '3. steps 与 protocolSteps（用于直接打印对照执行的完整「实验步骤」）：多日周期方案（如 20–21 天饮食干预+造模+隔天给药+测瘤+收瘤）必须按 Day 1 至终点的时间顺序完整、清晰、一步一步写出整个周期各阶段要做的全部客观操作（如“Day 1：……”“Day 7：……”“Day 12/14/16/18：……”“Day 20：……”），保留浓度/剂量/时间/温度/体积等精确参数。若提供指定 Protocol 或可用标准/自定义 Protocol 参考库，请由你自主选择最匹配的 1 个 SOP 输出 protocolSteps([{"text":"...","source":"user"|"template"}])，对应阶段改写为实操标 "user"，未提及阶段保留模板标 "template"，原文多出的各天操作全保留标 "user"（无匹配 SOP 时 protocolSteps 设为 null）。\n'+
    '4. notes（「备注」）只放真正无关实验执行步骤的主观情绪/闲聊；能指导实验操作的步骤、周期节点（第几天打药/接种/取材）与定时操作绝不放进 notes（无则输出 ""）。\n'+
    '5. reagents 提取明确提及的试剂/药物/抗体/耗材，严禁编造品牌货号；samples/device 多项用顿号（、）分隔。\n'+
    '6. schedule（单次实验填 null）必须严格包含 startDate、days、label 与 rules（{"kind":"days","days":[...],"task":"..."} 或 {"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"..."}）。按记录日期 = Day 1 精确推演，schedule.days 必须 ≥ steps 中最大天数且 rules 列出所有跨天操作（如 [1]、[7]、[12,14,16,18]、[20]）。\n'+
    '7. timeSlots 拆解24小时日内时段（如“9点起每4小时细胞干预共3次”）为 [{"date":"YYYY-MM-DD","startTime":"09:00","endTime":"09:30","task":"..."}]。';
+
+  const LABEL_PARSE_SYS=
+   '你是实验室试剂标签解析助手。请从用户粘贴的试剂瓶/盒标签文本中精准提取印刷体字段，仅输出合法 JSON：\n'+
+   '{"brand":"公司或品牌","name":"商品名称","cat":"货号","lot":"批号","spec":"标签规格或浓度"}\n'+
+   '严禁编造未出现的字段；无法确定的字段留空字符串 ""。';
+
+  function extractMaxDayMarker(lines){
+   let maxDay=0;
+   const pushNums=spec=>{
+    for(const m of String(spec||'').matchAll(/\d{1,3}/g)){
+     const n=Number(m[0]);
+     if(n>=2&&n<=365&&n>maxDay)maxDay=n;
+    }
+   };
+   for(const line of lines){
+    const s=String(line||'');
+    for(const m of s.matchAll(/\bDay\s*(\d+(?:\s*[/,、~—\-–]\s*\d+)*)/gi))pushNums(m[1]);
+    for(const m of s.matchAll(/第\s*(\d+(?:\s*[/,、~—\-–]\s*第?\s*\d+)*)\s*[天日]/g))pushNums(m[1]);
+    for(const m of s.matchAll(/(?:^|[\n\r;；。])\s*D\s*(\d+(?:\s*[/,、~—\-–]\s*\d+)*)(?=\s*(?:[:：,，、\s]|$))/gi))pushNums(m[1]);
+   }
+   return maxDay;
+  }
+
+  function findOrganizeIssues(parsed){
+   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return ['顶层输出必须是合法 JSON 对象'];
+   const issues=[];
+   const hasTypes=(Array.isArray(parsed.expTypes)&&parsed.expTypes.some(x=>typeof x==='string'&&x.trim()))||(typeof parsed.expType==='string'&&!!parsed.expType.trim());
+   if(!hasTypes)issues.push('expTypes 必须是非空字符串数组');
+   const pSteps=Array.isArray(parsed.protocolSteps)?parsed.protocolSteps.map(x=>({text:String(typeof x==='string'?x:(x?.text||'')).trim(),source:(x&&typeof x==='object'&&x.source==='template')?'template':'user'})).filter(x=>x.text):[];
+   const plainSteps=Array.isArray(parsed.steps)?parsed.steps.map(x=>String(x||'').trim()).filter(Boolean):(typeof parsed.steps==='string'&&parsed.steps.trim()?parsed.steps.split(/\r?\n/).map(x=>x.trim()).filter(Boolean):[]);
+   if(!pSteps.length&&!plainSteps.length)issues.push('steps 不能为空');
+   const userLines=pSteps.length?pSteps.filter(x=>x.source!=='template').map(x=>x.text):plainSteps;
+   const maxStepDay=extractMaxDayMarker(userLines);
+   if(parsed.schedule!==null&&parsed.schedule!==undefined){
+    if(typeof parsed.schedule!=='object'||Array.isArray(parsed.schedule)){
+     issues.push('schedule 必须是 null 或对象');
+    }else{
+     const sc=parsed.schedule;
+     const rules=Array.isArray(sc.rules)?sc.rules:(Array.isArray(sc.events)?sc.events:(Array.isArray(sc.nodes)?sc.nodes:null));
+     let maxRuleDay=0;
+     if(rules)for(const ru of rules){
+      if(!ru||typeof ru!=='object')continue;
+      if(Array.isArray(ru.days))for(const d of ru.days)if(Number(d)>maxRuleDay)maxRuleDay=Number(d);
+      const sd=Number(ru.day??ru.dayNum),ed=Number(ru.endDay??ru.end_day??ru.toDay);
+      if(Number.isFinite(sd)&&sd>maxRuleDay)maxRuleDay=sd;
+      if(Number.isFinite(ed)&&ed>maxRuleDay)maxRuleDay=ed;
+     }
+     const effectiveDays=Math.max(Number(sc.days??sc.totalDays??sc.duration??sc.durationDays)||0,maxRuleDay);
+     if(!rules||!rules.length)issues.push('schedule.rules 不能为空');
+     else if(maxStepDay>=2&&(effectiveDays<maxStepDay||maxRuleDay<maxStepDay))issues.push('steps 已到 Day '+maxStepDay+'，请补全 schedule.days 与 rules 至 Day '+maxStepDay);
+     else if(effectiveDays<2)issues.push('单日实验 schedule 必须设为 null');
+    }
+   }else if(maxStepDay>=2){
+    issues.push('steps 已包含 Day '+maxStepDay+' 多日节点，请补充完整 schedule');
+   }
+   return issues;
+  }
 
   function METHODS_SYS(lang){
    return lang==='en'
@@ -306,11 +359,14 @@
   const ch=activeChannel(false);
   if(!ch)throw new Error('AI 未配置');
   const normRaw=String(raw||'').replace(/\r\n/g,'\n').trim();
-  const localTypes=typeof inferExperimentTypes==='function'?inferExperimentTypes(raw).expTypes:[];
-  const candTypes=(Array.isArray(opts?.currentTypes)&&opts.currentTypes.length)?opts.currentTypes:localTypes;
-  const proto=window.BenchProtocols?.getProtocolForTypes?.(candTypes)||null;
-  const protocolTemplate=proto?proto.steps.map(s=>s.text):[];
-  const protoKey=protocolTemplate.join('\n');
+  const forcedProto=opts?.forcedProtocol&&Array.isArray(opts.forcedProtocol.steps)&&opts.forcedProtocol.steps.length
+   ?{expType:String(opts.forcedProtocol.expType||'').trim(),steps:opts.forcedProtocol.steps.map(x=>String(x?.text||x||'').trim()).filter(Boolean).slice(0,30)}
+   :null;
+  const protocolCatalog=forcedProto?[]:(window.BenchProtocols?.listAllProtocols?.()||[]).map(p=>({
+   expType:String(p.expType||'').trim(),
+   steps:(p.steps||[]).map(s=>String(s?.text||s||'').trim()).filter(Boolean).slice(0,30)
+  })).filter(p=>p.expType&&p.steps.length).slice(0,20);
+  const protoKey=forcedProto?('forced:'+forcedProto.expType+'\n'+forcedProto.steps.join('\n')):JSON.stringify(protocolCatalog);
   const modelKey=ch==='server'?((serverAi.textModel||'server')+'|'+(serverAi.organizeEffort||'auto')):(cfg.baseUrl+'|'+cfg.textModel+'|'+(cfg.organizeEffort||'auto'));
   const cacheKey=[ORGANIZE_PROMPT_VER,ch,modelKey,baseDate||'',protoKey,normRaw].join('|');
   if(!opts?.force){
@@ -319,36 +375,54 @@
   }
   let data;
   if(ch==='server'){
-   data=await callServer('organize',{raw,baseDate,defaultType:'WB',protocolTemplate,force:Boolean(opts?.force)});
+   data=await callServer('organize',{
+    raw,baseDate,defaultType:'WB',
+    forcedProtocolType:forcedProto?forcedProto.expType:'',
+    protocolTemplate:forcedProto?forcedProto.steps:[],
+    protocolCatalog,
+    force:Boolean(opts?.force)
+   });
   }else{
-   const userMsg=(baseDate?'记录日期：'+baseDate+'\n':'')+(protocolTemplate.length?'参考标准 Protocol 阶段（请据此生成 protocolSteps）：\n'+protocolTemplate.map((s,i)=>(i+1)+'. '+s).join('\n')+'\n\n':'')+'口述与笔记内容：\n'+raw;
-   const reply=await callDirect([
-    {role:'system',content:ORGANIZE_SYS},
-    {role:'user',content:userMsg}
-   ],{jsonMode:true,temperature:0});
-   data=stripJson(reply);
+   let protoBlock='';
+   if(forcedProto){
+    protoBlock='指定融合 Protocol（'+(forcedProto.expType||'指定流程')+'，请据此生成 protocolSteps）：\n'+forcedProto.steps.map((s,i)=>(i+1)+'. '+s).join('\n')+'\n\n';
+   }else if(protocolCatalog.length){
+    protoBlock='可用标准/自定义 Protocol 参考库（请先独立判断 expTypes，再从中挑选最匹配的 1 个 SOP 生成 protocolSteps；若都不匹配则 protocolSteps 设为 null）：\n'+
+     protocolCatalog.map(p=>'【'+p.expType+'】\n'+p.steps.map((s,i)=>'  '+(i+1)+'. '+s).join('\n')).join('\n')+'\n\n';
+   }
+   const userMsg=(baseDate?'记录日期：'+baseDate+'\n':'')+protoBlock+'口述与笔记内容：\n'+raw;
+   const baseMsgs=[{role:'system',content:ORGANIZE_SYS},{role:'user',content:userMsg}];
+   const reply=await callDirect(baseMsgs,{jsonMode:true,temperature:0,reasoningEffort:cfg.organizeEffort||'auto'});
+   let issues=[];
+   try{
+    data=stripJson(reply);
+    issues=findOrganizeIssues(data);
+   }catch{
+    issues=['上一次输出不是合法 JSON，请仅输出单个合法 JSON 对象'];
+   }
+   if(issues.length){
+    const repPrompt='你刚才的 JSON 输出存在以下问题：\n'+issues.map((x,i)=>(i+1)+'. '+x).join('\n')+'\n请修正并重新输出完整合法 JSON 对象：';
+    const repEffort=(cfg.organizeEffort||'auto')==='max'?'low':(cfg.organizeEffort||'auto');
+    const repReply=await callDirect([...baseMsgs,{role:'assistant',content:reply},{role:'user',content:repPrompt}],{jsonMode:true,temperature:0,reasoningEffort:repEffort});
+    data=stripJson(repReply);
+   }
   }
   const migrate=typeof migrateExpType==='function'?migrateExpType:(x=>String(x||'').trim());
   const rawTypeArr=Array.isArray(data.expTypes)?data.expTypes.map(x=>migrate(cleanField(x))).filter(Boolean):(cleanField(data.expType)?[migrate(cleanField(data.expType))]:[]);
-  const inferred=typeof inferExperimentTypes==='function'?inferExperimentTypes([rawTypeArr.join(' '),cleanField(data.title),raw].filter(Boolean).join('\n')):inferExperimentType(raw);
-  const expTypes=Array.from(new Set(rawTypeArr.length?rawTypeArr:(inferred.expTypes||[])));
+  const expTypes=Array.from(new Set(rawTypeArr));
   const expType=expTypes[0]||'';
-  const type=inferred.legacyType||(['IF','CF','WB'].includes(data.type)?data.type:'');
+  const type=expTypes.includes('体外实验-WB')?'WB':(expTypes.includes('体外实验-IF与共聚焦')?'IF':(['IF','CF','WB'].includes(data.type)?data.type:''));
 
   let protocolSteps=null;
-  const activeProto=proto||(window.BenchProtocols?.getProtocolForTypes?.(expTypes)||null);
   if(Array.isArray(data.protocolSteps)&&data.protocolSteps.length){
    protocolSteps=data.protocolSteps.map(x=>({
     text:typeof stripLineNumberPrefix==='function'?stripLineNumberPrefix(cleanField(x?.text||x)):cleanField(x?.text||x),
     source:x?.source==='template'?'template':'user'
    })).filter(x=>x.text);
+   if(!protocolSteps.length)protocolSteps=null;
   }
   const stepsArr=Array.isArray(data.steps)?data.steps.map(x=>extractLeafText(x)).filter(Boolean):[];
   const stepsRaw=stepsArr.length?stepsArr:extractLeafText(data.steps);
-  if(!protocolSteps&&activeProto){
-   const rawJoined=Array.isArray(stepsRaw)?stepsRaw.join('\n'):stepsRaw;
-   protocolSteps=window.BenchProtocols.mergeStepsWithProtocol(rawJoined,activeProto);
-  }
   const stepsStr=protocolSteps
    ?(typeof formatNumberedLines==='function'?formatNumberedLines(protocolSteps.map(s=>s.text)):protocolSteps.map((s,i)=>(i+1)+'. '+s.text).join('\n'))
    :(typeof formatNumberedLines==='function'?formatNumberedLines(stepsRaw):(Array.isArray(stepsRaw)?stepsRaw.join('\n'):stepsRaw));
@@ -365,16 +439,10 @@
    actual:cleanField(x?.actual),
    spec:cleanField(x?.spec)
   })).filter(x=>x.name||x.cat):[];
-  const userStepsForSched=Array.isArray(protocolSteps)&&protocolSteps.length
-   ?protocolSteps.filter(s=>s.source!=='template').map(s=>s.text).join('\n')
-   :(Array.isArray(stepsRaw)?stepsRaw.join('\n'):String(stepsRaw||''));
-  const schedObj=window.BenchSchedule
-   ?(window.BenchSchedule.reconcileScheduleWithSteps
-     ?window.BenchSchedule.reconcileScheduleWithSteps(data.schedule,raw,userStepsForSched,baseDate,titleRaw)
-     :(window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)||window.BenchSchedule.parseScheduleFromText(raw,baseDate,titleRaw)))
+  const schedObj=(window.BenchSchedule&&data.schedule)
+   ?window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)
    :null;
-  const aiSlots=window.BenchSchedule?.normalizeTimeSlots?.(data.timeSlots,baseDate)||[];
-  const timeSlots=aiSlots.length?aiSlots:(window.BenchSchedule?.parseTimeSlotsFromText?.(raw,baseDate)||[]);
+  const timeSlots=window.BenchSchedule?.normalizeTimeSlots?.(data.timeSlots,baseDate)||[];
   const result={
    title:titleRaw,
    expType,
@@ -391,6 +459,30 @@
   };
   writeOrgCache(cacheKey,result);
   return JSON.parse(JSON.stringify(result));
+ }
+
+ async function parseLabelText(text){
+  const ch=activeChannel(false);
+  if(!ch)throw new Error('AI 未配置');
+  const clean=String(text||'').trim();
+  if(!clean)throw new Error('请先输入或识别标签文字');
+  let data;
+  if(ch==='server'){
+   data=await callServer('parse_label',{text:clean});
+  }else{
+   const reply=await callDirect([
+    {role:'system',content:LABEL_PARSE_SYS},
+    {role:'user',content:clean}
+   ],{maxTokens:500,jsonMode:true,temperature:0,reasoningEffort:'none'});
+   data=stripJson(reply);
+  }
+  return {
+   brand:cleanField(data?.brand),
+   name:cleanField(data?.name),
+   cat:cleanField(data?.cat),
+   lot:cleanField(data?.lot),
+   spec:cleanField(data?.spec)
+  };
  }
 
  async function vision(photoDataUrl){
@@ -415,7 +507,7 @@
   return normalizeVisionResponse(data);
  }
 
- async function planPubMed(record,extraKeywords,localHint){
+ async function planPubMed(record,extraKeywords){
   const ch=activeChannel(false);
   if(!ch)return null;
   const items=(record?.items||[]).filter(x=>x.use||x.name).map(x=>[x.name,x.brand,x.cat,x.actual].filter(Boolean).join(' '));
@@ -426,21 +518,20 @@
    device:record?.device||'',
    steps:String(record?.steps||record?.raw||'').slice(0,2200),
    reagents:items,
-   extraKeywords:String(extraKeywords||'').trim(),
-   localHint:localHint?{zh:localHint.experimentNameZh,en:localHint.experimentNameEn,terms:localHint.reagentTerms}:null
+   extraKeywords:String(extraKeywords||'').trim()
   };
   if(ch==='server'){
    return await Promise.race([
     callServer('pubmed_plan',{payload}),
-    new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed summary timeout')),15000))
+    new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed AI 检索策略生成超时，请重试')),45000))
    ]);
   }
   const reply=await Promise.race([
    callDirect([
     {role:'system',content:'你是生物医学顶刊文献检索策略专家。请根据任意实验记录（不限实验类型，涵盖动物模型/免疫治疗/细胞分子/组学等）输出严格 JSON：{"experimentNameZh":"中文名称","experimentNameEn":"Standard English Experiment Name","sectionKeywords":["3到6个英文Methods小节词"],"coreTerms":["4到8个极简英文检索核心词，如 anti-PD-1, PD-1, mouse, tumor"],"queries":["严谨PMC检索式","中等宽容检索式","高召回兜底检索式"],"summaryText":"一句话中文总结"}。双引号短语最多3个英文词。'},
     {role:'user',content:JSON.stringify(payload)}
-   ],{maxTokens:800}),
-   new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed summary timeout')),15000))
+   ],{maxTokens:800,jsonMode:true,temperature:0}),
+   new Promise((_,rej)=>setTimeout(()=>rej(new Error('PubMed AI 检索策略生成超时，请重试')),45000))
   ]);
   return stripJson(reply);
  }
@@ -562,7 +653,7 @@
    '<label>开发者 API Key<span id="devKeyMask">'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'</span><input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
    '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-flash、deepseek-v4-pro 或 glm-4-flash"></label>'+
    '<div id="devTextChips" class="modelChips" role="group" aria-label="文本模型快捷选择">'+renderChips(TEXT_CHIPS,'devText')+'</div>'+
-   '<label>照片识图模型（留空则仅用离线 OCR）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
+   '<label>照片识图模型（留空则关闭照片 AI 识图）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
    '<div id="devVisionChips" class="modelChips" role="group" aria-label="识图模型快捷选择">'+renderChips(VISION_CHIPS,'devVision')+'</div>'+
    '<div class="effortGrid">'+
     '<label>整理记录 / 识图思考强度<select id="devOrganizeEffort">'+buildEffortOpts(curOrgEffort)+'</select></label>'+
@@ -667,7 +758,7 @@
    ?'当前使用：服务器托管 AI（'+esc(serverAi.textModel||'已就绪')+(serverAi.vision?' + 视觉识图':'')+'）'
    :activeChannel(false)==='direct'
    ?'当前使用：个人国内 API Key（'+esc(cfg.textModel)+(cfg.visionModel?' + '+esc(cfg.visionModel):'')+'）'
-   :'当前未连接 AI：暂用本机基础正则整理，建议配置国内大模型（无需 VPN）。';
+   :'请登录账号或配置 API Key 以启用全站 AI 功能（已禁用低质量本机正则兜底）。';
 
   dialog('AI 科研整理与 Methods 设置',
    '<div class="syncCard"><p class="syncStatus" id="aiStateLine"><b>'+statusDesc+'</b></p>'+
@@ -684,7 +775,7 @@
    '<details id="aiDetails" class="pwBox"'+(cfg.preset==='custom'?' open':'')+'><summary>高级：接口地址与模型名称</summary>'+
    '<label>Chat Completions 地址<input id="aiUrl" value="'+esc(cfg.baseUrl)+'" placeholder="https://.../chat/completions"></label>'+
    '<label>文本整理 / Methods 模型<input id="aiText" value="'+esc(cfg.textModel)+'" placeholder="如 glm-4-flash / qwen-plus / deepseek-chat"></label>'+
-   '<label>试剂照片识图模型（留空则用本机 OCR）<input id="aiVision" value="'+esc(cfg.visionModel)+'" placeholder="如 glm-4v-flash / glm-4.6v-flash / qwen-vl-max"></label>'+
+   '<label>试剂照片识图模型（留空则关闭 AI 识图）<input id="aiVision" value="'+esc(cfg.visionModel)+'" placeholder="如 deepseek-flash / glm-4v-flash / qwen-vl-max"></label>'+
    '</details>'+
    '<p id="aiMsg" class="syncStatus"></p>'+
    '<div class="row"><button type="button" id="aiTest">测试连接</button><button type="submit" class="primary" style="flex:1">保存设置</button></div>'+
@@ -740,5 +831,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,parseLabelText,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

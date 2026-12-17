@@ -82,46 +82,6 @@ function migrateExpType(raw){
  if(/^临床样本[-—·]/.test(s))return '临床样本-'+s.replace(/^临床样本[-—·]\s*/,'');
  return '其他-'+s.replace(/^其他[-—·]\s*/,'');
 }
-function inferExperimentTypes(text){
- const s=String(text||'').normalize('NFKC');
- const rules=[
-  [/小鼠|裸鼠|C57BL|BALB\/c|\bmice\b|\bmouse\b|荷瘤|皮下接种/i,'体内实验-小鼠','OTHER'],
-  [/大鼠|SD大鼠|Wistar|\brat\b|\brats\b/i,'体内实验-大鼠','OTHER'],
-  [/活体成像|IVIS/i,'体内实验-活体成像','OTHER'],
-  [/水迷宫|旷场|高架十字|行为学/i,'体内实验-行为学','OTHER'],
-  [/蛋白免疫印迹|蛋白印迹|免疫印迹|\bWB\b|western\s*blot|immunoblot|分离胶|浓缩胶|转膜|\bPVDF\b/i,'体外实验-WB','WB'],
-  [/\bRT-?qPCR\b|\bqPCR\b|实时荧光定量|荧光定量\s*PCR|TRIzol|cDNA/i,'体外实验-qPCR','OTHER'],
-  [/流式分选/i,'临床样本-流式分选','OTHER'],
-  [/流式|\bFACS\b|flow\s*cytometr/i,'体外实验-流式','OTHER'],
-  [/\bELISA\b|酶联免疫/i,'体外实验-ELISA','OTHER'],
-  [/共聚焦|confocal|免疫荧光|\bIF\b|immunofluorescence/i,'体外实验-IF与共聚焦','IF'],
-  [/临床.*(?:免疫组化|\bIHC\b)|(?:病理|患者|石蜡).*\bIHC\b/i,'临床样本-IHC','OTHER'],
-  [/免疫组化|\bIHC\b|immunohistochem/i,'体外实验-IHC与切片','OTHER'],
-  [/Co-?IP|ChIP|Pull-?down/i,'体外实验-Co-IP与ChIP','OTHER'],
-  [/CCK-?8|MTT|凋亡|细胞周期|划痕|Transwell|侵袭|增殖/i,'体外实验-增殖与凋亡','OTHER'],
-  [/共培养|Seahorse|OCR|ECAR/i,'体外实验-共培养与代谢','OTHER'],
-  [/单细胞|\bscRNA/i,'数据分析-单细胞','OTHER'],
-  [/转录组|\bRNA-?seq\b/i,'数据分析-转录组','OTHER'],
-  [/代谢组|\bLC-?MS\b/i,'数据分析-代谢组','OTHER'],
-  [/蛋白组/i,'数据分析-蛋白组','OTHER'],
-  [/生物信息|差异基因|KEGG|GO富集|热图|统计学/i,'数据分析-生信与统计','OTHER'],
-  [/患者|临床|外周血|血清|穿刺|活检|样本库/i,'临床样本-样本库处理','OTHER']
- ];
- const hits=[],seen=new Set();
- for(const [re,expType,legacyType] of rules){
-  const m=s.match(re);
-  if(m&&!seen.has(expType)){
-   seen.add(expType);
-   hits.push({idx:m.index??0,expType,legacyType});
-  }
- }
- hits.sort((a,b)=>a.idx-b.idx);
- return {expTypes:hits.map(x=>x.expType),expType:hits[0]?.expType||'',legacyType:hits.find(x=>x.legacyType!=='OTHER')?.legacyType||(hits.length?'OTHER':'')};
-}
-function inferExperimentType(text){
- const res=inferExperimentTypes(text);
- return {expType:res.expType,legacyType:res.legacyType};
-}
 function splitTagList(str){
  return Array.from(new Set(String(str||'').split(/[、，,；;\n]+/).map(x=>x.trim()).filter(Boolean)));
 }
@@ -149,14 +109,6 @@ const catalog=[
  ['3873','Cell Signaling Technology','α-Tubulin (DM1A) Mouse mAb','https://www.cellsignal.com/products/primary-antibodies/3873'],
  ['ab8245','Abcam','Anti-GAPDH [6C5]','https://www.abcam.com/en-us/products/primary-antibodies/gapdh-antibody-6c5-loading-control-ab8245']
 ];
-function labelData(raw){
- const s=raw.normalize('NFKC').replace(/[ \t]+/g,' ');
- const pick=re=>(s.match(re)||[])[1]||'';
- let cat=pick(/(?:cat(?:alog|alogue)?\.?(?:\s*(?:no\.?|number|#))?|product\s*(?:no\.?|number)|货号|#)\s*[:#：]?\s*([a-z\d][a-z\d./_-]*\d[a-z\d_-]*)/i)||pick(/\b(ab\d{3,}|[1-9]\d{4}-\d+-Ig)\b/i);
- const brand=/上海雅酶|雅酶|\bEpizyme\b/i.test(s)?'雅酶 (Epizyme)':/碧云天|\bBeyotime\b/i.test(s)?'Beyotime':/诺唯赞|\bVazyme\b/i.test(s)?'Vazyme':/赛维尔|\bServicebio\b/i.test(s)?'Servicebio':/索莱宝|\bSolarbio\b/i.test(s)?'Solarbio':/翌圣|\bYeasen\b/i.test(s)?'Yeasen':/生工|\bSangon\b/i.test(s)?'Sangon':/abcam/i.test(s)?'Abcam':/cell\s*signaling|\bCST\b/i.test(s)?'Cell Signaling Technology':/bio[- ]?rad/i.test(s)?'Bio-Rad':pick(/\b(proteintech|sigma[- ]aldrich|invitrogen|thermo fisher|merck|santa cruz|takara)\b/i);
- if(!cat&&brand==='Cell Signaling Technology')cat=pick(/\b(2118|4970|3873)\b/);
- return {brand,cat,lot:pick(/(?:\blot\b|\bbatch\b|批号)\.?\s*(?:no\.?|number)?\s*[:#：]?\s*([a-z\d][a-z\d._-]*)/i),spec:(s.match(/\d+(?:\.\d+)?\s*(?:[μµumnp]?g|[μµumnp]?l|[μµumnp]?M|%)\b(?:\s*\/\s*[μµum]?l)?/gi)||[]).join(' · '),name:pick(/(?:品名|名称|product name)\s*[:：]\s*([^\r\n]+)/i)};
-}
 function stripLineNumberPrefix(line){
  return String(line||'').trim().replace(/^(?:\d+(?:\.(?!\d)|[)）、])\s*|[(（]\d+[)）]\s*|(?:step\s*\d+|第\s*\d+\s*步)\s*[:：.、]?\s*|[-•·]\s+)/i,'').trim();
 }
@@ -169,49 +121,8 @@ function formatNumberedLines(input){
  }
  return clean.map((body,idx)=>(idx+1)+'. '+body).join('\n');
 }
-function parseNotes(raw){
- const s=raw.normalize('NFKC').trim(),get=re=>((s.match(re)||[])[1]||'').trim();
- const inferred=inferExperimentTypes(s);
- let samples=get(/(?:样本|样品|分组|sample[s]?)\s*(?:是|为|包括|[:：])\s*([^,;。!\n]+)/i);
- let device=get(/(?:仪器|设备|显微镜|软件|instrument)\s*(?:是|为|[:：])\s*([^,;。!\n]+)/i);
- let notes=[],steps=[];
- const diaryRe=/^(?:备注|小记|手感|心情|吐槽|提醒|希望|就这些)|(?:心里有点|忐忑|有点抖|应该还行|记录一下流程|记录一下时间点|希望.*干净|背景有点花)/;
- for(let line of s.split(/(?:[。;!\n]+|[,.]?\s*(?:然后|随后|接着|最后)|\.\s+|,(?=样本|样品|仪器|软件|设备|备注|先|我))/)){
-  line=line.trim().replace(/^[,、\s]+|[,、\s]+$/g,'');if(!line)continue;
-  if(diaryRe.test(line))notes.push(line);
-  else if(![samples,device].some(v=>v&&line.endsWith(v)&&/^(样本|样品|分组|仪器|设备|显微镜|软件)/.test(line)))steps.push(line);
- }
- return {expTypes:inferred.expTypes,expType:inferred.expType,type:inferred.legacyType,samples,device,steps:formatNumberedLines(steps),notes:formatNumberedLines(notes)};
-}
 const included=r=>r.items.filter(x=>x.use);
 const details=x=>[x.name,x.brand,x.cat&&'Cat. '+x.cat,x.lot&&'Lot '+x.lot,x.actual].filter(Boolean).join(', ');
-function sentence(s,en){
- let t=stripLineNumberPrefix(s).replace(/[。.;；]+$/,'');
- if(!t)return '';
- if(/^(?:我们|我)?(?:今天|今日|这次|本次)?(?:我们|我)?(?:做了?|进行(?:了)?|完成了?)?(?:一次|一个)?\s*(?:WB|IF|CF|RT-?qPCR|qPCR|ELISA|FACS|Co-?IP|IHC|ChIP|PCR|western blot(?:ting)?|免疫荧光(?:染色)?|共聚焦(?:显微)?(?:成像)?|蛋白免疫印迹)\s*(?:实验)?$/i.test(t))return '';
- const phrases=[
- [/^(?:首先|先)?核对(?:了)?样本编号$/,'核对了样本编号','Sample identifiers were verified'],
- [/^保存(?:了)?(?:图像|图片)$/,'保存了图像','Images were saved'],
- [/^采集(?:了)?(?:图像|图片)$/,'采集了图像','Images were acquired'],
- [/^记录(?:了)?(?:样本|样品)编号$/,'记录了样本编号','Sample identifiers were recorded'],
- [/^保存(?:了)?原始数据$/,'保存了原始数据','Raw data were saved']
- ];
- const found=phrases.find(x=>x[0].test(t));
- if(found)t=found[en?2:1];
- if(en&&/[\u3400-\u9fff]/.test(t))return '[Translation required: '+t+']';
- return t+(en?'.':'。')
-}
-function method(r){
- const en=r.lang==='en',a=included(r).map(details),tp=techNamePair(r);
- const techEn=tp.en,techZh=tp.zh;
- const lines=r.steps.split(/\n+/).map(s=>s.trim()).filter(Boolean);
- let parts=[en?techEn+' was performed'+(r.samples?' on the following samples: '+r.samples.replace(/([A-Za-z0-9])\s*和\s*(?=[A-Za-z0-9])/g,'$1 and '):'')+'.':(r.samples?'对'+r.samples+'进行':'本次实验采用')+techZh+'。'];
- const materials=a.length?(en?'The reagents used were as follows: '+a.join('; ')+'.':'使用的试剂为'+a.join('；')+'。'):'';
- const equipment=r.device?(en?'The instrumentation or software used was '+r.device+'.':'使用的仪器或软件为'+r.device+'。'):'';
- const process=lines.map(s=>sentence(s,en)).filter(Boolean).join(en?' ':'');
- parts.push(materials,process,equipment);
- return parts.filter(Boolean).join(en?' ':'');
-}
 function xml(s){return s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
 function exportLines(r){
  const tp=techNamePair(r);
