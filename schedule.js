@@ -116,7 +116,7 @@
    if(ru?.kind==='days'&&Array.isArray(ru.days))for(const d of ru.days)if(Number(d)>maxRuleDay)maxRuleDay=Number(d);
    if(ru?.endDay&&Number(ru.endDay)>maxRuleDay)maxRuleDay=Number(ru.endDay);
   }
-  if(!days&&maxRuleDay>1)days=maxRuleDay;
+  if(maxRuleDay>days)days=maxRuleDay;
   days=Math.max(0,Math.min(365,days));
   if(days<2&&!rawRules.length)return null;
   if(days<1)days=1;

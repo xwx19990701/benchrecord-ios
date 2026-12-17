@@ -184,14 +184,26 @@
   btn.classList.toggle('aiOn',on);
  }
 
- async function callDirect(messages,{model,temperature=0.1,maxTokens=2000}={}){
+ async function callDirect(messages,{model,temperature=0,maxTokens=2000,jsonMode=false}={}){
   const headers={'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey};
-  const body={model:model||cfg.textModel,messages,temperature,max_tokens:maxTokens};
+  const sendBody=async(strictParams)=>{
+   const body={model:model||cfg.textModel,messages,temperature,max_tokens:maxTokens};
+   if(strictParams){
+    body.top_p=1;
+    body.seed=42;
+    if(jsonMode)body.response_format={type:'json_object'};
+   }
+   if(window.BenchSync?.isLoopbackWin?.()){
+    return window.BenchSync.postJson('/api/proxy',{'Content-Type':'application/json'},{url:cfg.baseUrl,headers,body:JSON.stringify(body)});
+   }
+   return window.BenchSync.postJson(cfg.baseUrl,headers,body);
+  };
   let res;
-  if(window.BenchSync?.isLoopbackWin?.()){
-   res=await window.BenchSync.postJson('/api/proxy',{'Content-Type':'application/json'},{url:cfg.baseUrl,headers,body:JSON.stringify(body)});
-  }else{
-   res=await window.BenchSync.postJson(cfg.baseUrl,headers,body);
+  try{
+   res=await sendBody(true);
+  }catch(err){
+   if(err?.status===400)res=await sendBody(false);
+   else throw err;
   }
   const content=res?.choices?.[0]?.message?.content;
   if(!content)throw new Error('模型未返回有效内容');
@@ -204,15 +216,41 @@
   return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload});
  }
 
+  const ORGANIZE_PROMPT_VER='v2.6.0';
+  const ORG_CACHE_KEY='bench.ai.orgCache.v260';
+  const orgMemCache=new Map();
+  function readOrgCache(key){
+   if(orgMemCache.has(key))return orgMemCache.get(key);
+   try{
+    const store=JSON.parse(sessionStorage.getItem(ORG_CACHE_KEY)||'{}');
+    if(store&&Object.hasOwn(store,key)){orgMemCache.set(key,store[key]);return store[key];}
+   }catch{}
+   return null;
+  }
+  function writeOrgCache(key,val){
+   orgMemCache.set(key,val);
+   if(orgMemCache.size>30){
+    const oldest=orgMemCache.keys().next().value;
+    if(oldest)orgMemCache.delete(oldest);
+   }
+   try{
+    const store=JSON.parse(sessionStorage.getItem(ORG_CACHE_KEY)||'{}');
+    store[key]=val;
+    const keys=Object.keys(store);
+    if(keys.length>30)for(const k of keys.slice(0,keys.length-30))delete store[k];
+    sessionStorage.setItem(ORG_CACHE_KEY,JSON.stringify(store));
+   }catch{}
+  }
+
   const ORGANIZE_SYS=
    '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-   'JSON 格式：{"title":"简短实验标题","expType":"必须输出「一级大类-简洁二级项」格式的简短实验分类，如：动物实验-小鼠、分子实验-WB","samples":"样本或分组，无则空串","device":"仪器或软件，无则空串","steps":["步骤1","步骤2"],"notes":"情绪感受、时间安排、待办事项或非客观步骤内容","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/稀释比","spec":"标签规格，未提及留空"}],"schedule":null}\n'+
+   'JSON 格式：{"title":"简短实验标题","expType":"必须输出「一级大类-简洁二级项」格式的简短实验分类，如：动物实验-小鼠、分子实验-WB","samples":"样本或分组，多组用顿号（、）清晰分隔，无则空串","device":"仪器或软件，无则空串","steps":["今天已完成步骤1","今天已完成步骤2"],"notes":"主观情绪、时间安排、实验现象及后续多日排期摘要（每条一行，用\\n分隔）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":null}\n'+
    '严格规则：\n'+
-   '1. steps 只保留已完成的客观实验技术步骤，按操作先后提炼为清晰书面短句，每条一步。\n'+
-   '2. 任何主观情绪（如“心里有点忐忑”“手有点抖”“希望条带干净”）、口语填充词（“记录一下”“就这些”）、时钟时间节点（“下午2点”“明天9点”）、观察到的实验结果现象以及尚未执行的明日计划必须放入 notes，绝不能放进 steps；不同条目的结果/时间/注意事项之间用换行符（\\n）分条隔开（每条一行）。\n'+
-   '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、Marker 等，未提及的品牌或货号留空字符串，严禁编造。\n'+
+   '1. steps 只保留本次记录当天（今天）实际已完成或已启动的客观实验操作（如耳标、分组、今日开始干预等），按时间顺序提炼为清晰书面短句；未来某天待执行的日程不要当作今日已完成步骤混入 steps。\n'+
+   '2. 任何主观情绪、口语填充词、时钟时间节点、观察到的实验结果现象以及后续待执行排期的精简提示必须放入 notes，不同要点之间严格用换行符（\\n）分条隔开（每条一行）。\n'+
+   '3. reagents 提取口述中明确提及的试剂盒、膜、缓冲液、一抗、二抗、药物、Marker 等，未提及的品牌或货号留空字符串，严禁编造；多个实验分组在 samples 中用顿号（、）分隔。\n'+
    '4. expType 必须采用「一级大类-简洁二级项」格式（严禁长句或具体病种/药物修饰），优先归入：动物实验（-小鼠/-大鼠/-行为学/-活体成像/-其他动物）、细胞实验（-培养传代/-转染与病毒/-增殖与毒性/-凋亡与周期/-迁移与侵袭/-流式细胞术/-共培养与代谢）、分子实验（-WB/-qPCR/-PCR与克隆/-ELISA/-Co-IP与Pull-down/-ChIP与报告基因/-核酸与蛋白提取）、组织实验（-HE与常规染色/-IHC/-IF与共聚焦/-电镜/-石蜡与冰冻切片）、组学实验（-转录组测序/-单细胞测序/-蛋白与代谢组/-表观与基因组）、微生物实验-培养与药敏、免疫实验-功能与抗体检测、临床样本（-血常规与生化/-样本库处理）、数据分析-生信与统计；若确属纲目之外的新实验，请参照同一粒度自行归纳「一级大类-简洁二级项」（横杠后≤8字）；无法判断则留空串。\n'+
-   '5. 若口述中包含持续多天的周期实验计划（如“从今天开始/今天是day1，为期21天，每3天给药，第7/14/21天称重”等），请根据“记录日期”输出 schedule 对象：{"startDate":"YYYY-MM-DD","days":21,"label":"简短计划名称","rules":[{"kind":"every","interval":3,"startDay":1,"endDay":21,"task":"给药"},{"kind":"days","days":[7,14,21],"task":"称重"}]}；若只是单次实验，schedule 设为 null。';
+   '5. schedule（周期计划）严格按日历天（今天 = Day 1）做精确算术推演：第N天 = Day N，某节点X天后 = 该节点天数 + X；固定间隔且指定次数的操作请用 kind:"days" 明确列出数组（如第7天接种，5天后开始每2天PD1干预并测瘤共4次，第4次后隔天收瘤：即 Day 12,14,16,18，第4次后隔天收瘤 = Day 20，days 必须等于最大节点天数 20）。单次实验 schedule 设为 null。';
 
   function METHODS_SYS(lang){
    return lang==='en'
@@ -228,17 +266,24 @@
   '2. 每个字段值必须是纯字符串，严禁使用嵌套对象或数组；看不清或未印出的字段留空字符串。\n'+
   '3. 忽略瓶身手写记号，重点提取印刷体品牌、商品名称、货号（CAT/Cat.No）、批号（LOT/Batch）与规格（Size/浓度）；ocr 仅保留核心标签行（勿抄录地址/网址/二维码说明），确保整体输出简洁完整。';
 
- async function organize(raw,baseDate){
+ async function organize(raw,baseDate,opts={}){
   const ch=activeChannel(false);
   if(!ch)throw new Error('AI 未配置');
+  const normRaw=String(raw||'').replace(/\r\n/g,'\n').trim();
+  const modelKey=ch==='server'?(serverAi.textModel||'server'):(cfg.baseUrl+'|'+cfg.textModel);
+  const cacheKey=[ORGANIZE_PROMPT_VER,ch,modelKey,baseDate||'',normRaw].join('|');
+  if(!opts?.force){
+   const cached=readOrgCache(cacheKey);
+   if(cached)return JSON.parse(JSON.stringify(cached));
+  }
   let data;
   if(ch==='server'){
-   data=await callServer('organize',{raw,baseDate,defaultType:'WB'});
+   data=await callServer('organize',{raw,baseDate,defaultType:'WB',force:Boolean(opts?.force)});
   }else{
    const reply=await callDirect([
     {role:'system',content:ORGANIZE_SYS},
     {role:'user',content:(baseDate?'记录日期：'+baseDate+'\n':'')+'口述与笔记内容：\n'+raw}
-   ]);
+   ],{jsonMode:true,temperature:0});
    data=stripJson(reply);
   }
   const stepsArr=Array.isArray(data.steps)?data.steps.map(x=>extractLeafText(x)).filter(Boolean):[];
@@ -261,7 +306,7 @@
   const schedObj=window.BenchSchedule
    ?(window.BenchSchedule.normalizeSchedule(data.schedule,baseDate,titleRaw)||window.BenchSchedule.parseScheduleFromText(raw,baseDate,titleRaw))
    :null;
-  return {
+  const result={
    title:titleRaw,
    expType,
    type,
@@ -272,6 +317,8 @@
    reagents,
    schedule:schedObj
   };
+  writeOrgCache(cacheKey,result);
+  return JSON.parse(JSON.stringify(result));
  }
 
  async function vision(photoDataUrl){

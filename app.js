@@ -1,6 +1,7 @@
 'use strict';
-const APP_VERSION='2.5.2';
+const APP_VERSION='2.6.0';
 const APP_CHANGELOG=[
+ ['v2.6.0',['彻底解决反复点击「整理记录」结果漂移的问题：全链路锁定 temperature=0 与结构化 JSON 输出，新增同文哈希确定性缓存，重复点击结果 100% 稳定一致','已登录账号遇到云端 AI 波动时不再静默回退本机正则覆盖原有详情与周期；自动修正多日实验周期总天数并支持试剂名称去重（如 PD-1 与 PD1）']],
  ['v2.5.2',['「过程记录」与「结果与备注」支持每行/每步自动编号（1. 2. 3.），支持回车自动续编、增删行自动重排与旧记录自动整齐展示']],
  ['v2.5.1',['「更多」菜单新增「清空所有实验记录」功能，支持一键备份 JSON 并二次输入确认后同步清空本机与云端记录（其他账号数据完全隔离不受影响）']],
  ['v2.5.0',['新增仅开发者可见的「📊 站点统计（开发者）」看板：实时查看当前在线人数、总访客/注册转化率、DAU/WAU、云端存储占用与全站 AI 调用用量','新增未登录纯访客匿名统计与 Cloudflare Web Analytics 官方统计动态接入（无损防屏蔽，电脑与手机随时查看推广数据）']],
@@ -960,8 +961,14 @@ $('sample').onclick=async()=>{if(dirty||r.updated){if(!await loadRecord())return
 $('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');
  if((r.steps||r.device||r.samples||r.notes||r.expType||r.schedule)&&!confirm('将根据当前口述重新整理实验种类、过程、样本、仪器、备注和周期计划，覆盖这几项现有编辑。继续吗？'))return;
+ const hasCloudSession=Boolean(window.BenchSync?.getServerInfo?.()?.token);
+ const btn=$('parse');
+ if(hasCloudSession&&window.BenchAI&&!window.BenchAI.isReady()){
+  btn.disabled=true;btn.textContent='正在连接 AI…';
+  try{await window.BenchAI.checkServerAi();}finally{btn.disabled=false;btn.textContent='整理记录 →';}
+ }
  if(window.BenchAI&&window.BenchAI.isReady()){
-  const btn=$('parse');btn.disabled=true;btn.textContent='AI 整理中…';
+  btn.disabled=true;btn.textContent='AI 整理中…';
   try{
    const res=await window.BenchAI.organize(r.raw,r.date);
    r.expType=res.expType||'';r.type=res.type||'';r.samples=res.samples;r.device=res.device;r.steps=res.steps;r.notes=res.notes;
@@ -969,9 +976,11 @@ $('parse').onclick=async()=>{
    if(res.title&&!r.title)r.title=res.title;
    if(!r.title)r.title=aiSched?.label||((r.expType||'实验记录')+' · '+(r.samples||r.date));
    r.schedule=aiSched;
+   const normReag=s=>String(s||'').toLowerCase().replace(/[\s\-_—·.,()（）]+/g,'');
    let added=0;
    for(const g of (res.reagents||[])){
-    const dup=r.items.some(x=>(g.cat&&x.cat&&x.cat.toLowerCase()===g.cat.toLowerCase())||(g.name&&x.name&&x.name.toLowerCase()===g.name.toLowerCase()));
+    const gCat=normReag(g.cat),gName=normReag(g.name);
+    const dup=r.items.some(x=>(gCat&&normReag(x.cat)===gCat)||(gName&&normReag(x.name)===gName));
     if(!dup&&r.items.length<60){r.items.push(Object.assign(item(),g,{use:false}));added++;}
    }
    render();mark();
@@ -979,10 +988,15 @@ $('parse').onclick=async()=>{
    $('steps').scrollIntoView({block:'center'});
    return;
   }catch(e){
-   toast('AI 整理失败（'+(e.message||'网络异常')+'），已切换本机基础整理');
+   toast('AI 整理失败（'+(e.message||'网络异常')+'），已保留当前记录未覆盖，请稍后重试');
+   return;
   }finally{
    btn.disabled=false;btn.textContent='整理记录 →';
   }
+ }
+ if(hasCloudSession){
+  toast('云端 AI 暂不可用，已保留当前记录未覆盖，请检查网络或联系开发者后重试');
+  return;
  }
  Object.assign(r,parseNotes(r.raw));
  const parsedSched=window.BenchSchedule?.parseScheduleFromText?.(r.raw,r.date,r.title)||null;
