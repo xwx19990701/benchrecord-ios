@@ -186,6 +186,7 @@
   if(doc.schedule&&typeof doc.schedule==='object')out.schedule=doc.schedule;
   if(Array.isArray(doc.protocolSteps))out.protocolSteps=doc.protocolSteps.slice(0,40).map(x=>({text:str(x?.text),source:x?.source==='template'?'template':'user'})).filter(x=>x.text);
   if(Array.isArray(doc.timeSlots))out.timeSlots=doc.timeSlots.slice(0,60);
+  if(Array.isArray(doc.benchSheets))out.benchSheets=doc.benchSheets.slice(0,10);
   if(Array.isArray(doc.aiMissing))out.aiMissing=doc.aiMissing.map(v=>str(v)).filter(Boolean);
   return out;
  }
@@ -198,7 +199,7 @@
    else if(on){btn.textContent=lastError?'待重试':'账号';btn.classList.toggle('acctOn',!lastError);}
    else{btn.textContent='登录';btn.classList.remove('acctOn');}
   }
-  if($('state')&&r&&!dirty)$('state').textContent=stateText(r);
+  if($('state')&&r&&!dirty){const st=stateText(r);if(typeof window.setBenchState==='function')window.setBenchState(st);else $('state').textContent=st;}
  }
 
  function stateText(recObj){

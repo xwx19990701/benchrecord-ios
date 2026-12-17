@@ -283,6 +283,16 @@
    '{"brand":"公司或品牌","name":"商品名称","cat":"货号","lot":"批号","spec":"标签规格或浓度"}\n'+
    '严禁编造未出现的字段；无法确定的字段留空字符串 ""。';
 
+  const BENCH_SHEET_PROMPTS={
+   plate:'你是生物医学湿实验孔板排版与体系配制专家。根据实验记录生成孔板与混液方案，仅输出合法 JSON：{"title":"方案标题","mode":"qpcr"|"cell"|"elisa","format":96|384,"skipEdges":true,"replicates":3,"overagePct":10,"groups":[{"label":"分组","color":"#0f766e"}],"targets":[{"label":"靶标","color":"#2563eb"}],"wells":{"B2":{"group":"分组","target":"靶标","role":"sample"|"ntc"|"blank"|"std","conc":"","label":""}},"mixes":[{"name":"Master Mix","perWellUl":10,"wellsCount":24,"components":[{"name":"2x SYBR Mix","perWellUl":5}]}],"seeding":null,"serialDilution":null}。',
+   flow:'你是流式细胞术分管与配液专家。仅输出合法 JSON：{"title":"流式分管与配液","overagePct":15,"stainVolPerTubeUl":100,"tubes":[{"no":1,"shortCode":"U1","sample":"Unstained","role":"unstained","surface":false,"intracellular":false,"antibodies":[]}],"antibodies":[{"name":"CD8a-FITC","fluor":"FITC","dilution":200,"layer":"surface"|"intracellular"}]}。',
+   necropsy:'你是动物实验终点取材设计专家。仅输出合法 JSON：{"title":"终点取材分装表","organs":[{"key":"tumor_frozen","label":"肿瘤-液氮冻存","tubeType":"冻存管"}],"animals":[{"id":"M01","group":"分组1","bodyWeightG":"","tumorWeightG":"","lengthMm":"","widthMm":""}]}。',
+   wb:'你是 WB 泳道设计与 BCA 配平助手。仅输出合法 JSON：{"title":"WB 泳道与 BCA 配平","gelPct":"12%","targetUg":30,"finalVolUl":20,"loadingX":5,"targets":[{"name":"GAPDH","kda":36}],"lanes":[{"lane":1,"label":"Marker","isMarker":true,"concUgUl":""}]}。',
+   dosing:'你是体内动物给药配液与均衡分组助手。仅输出合法 JSON：{"title":"体内给药配液与分组","overagePct":15,"drugs":[{"name":"PD-1抗体","doseMgKg":10,"stockMgMl":5,"injVolUlPerMouse":100,"avgWeightG":20,"miceCount":12,"dosesTotal":4,"route":"腹腔注射 (i.p.)"}],"randomization":{"groupNames":["Ctrl","Treat"],"rawInput":""}}。',
+   if_panel:'你是多色免疫荧光配色防冲突助手。仅输出合法 JSON：{"title":"多色 IF 通道与种属核查","channels":[{"channel":"488 nm","color":"#10b981","target":"靶标1","host":"Rabbit","dilution":"1:200","secondary":"Goat anti-Rabbit AF488"}]}。',
+   solution:'你是实验室工作液与母液配方助手。仅输出合法 JSON：{"title":"工作液与母液配方","recipes":[{"name":"1× TBST","finalVolMl":1000,"solvent":"ddH2O","note":"","items":[{"name":"10× TBS","stockConc":10,"targetConc":1,"unit":"×"}]}],"molarity":null}。'
+  };
+
   function extractMaxDayMarker(lines){
    let maxDay=0;
    const pushNums=spec=>{
@@ -580,6 +590,35 @@
   };
  }
 
+ async function generateBenchSheet(kind,record,{instruction='',currentSheet=null}={}){
+  const ch=activeChannel(false);
+  if(!ch)throw new Error('AI 未配置');
+  const sysPrompt=BENCH_SHEET_PROMPTS[kind];
+  if(!sysPrompt)throw new Error('不支持的实验台工具类型');
+  const items=(record?.items||[]).filter(x=>x.use||x.name).map(x=>({name:x.name,brand:x.brand,cat:x.cat,actual:x.actual}));
+  const recPayload={
+   title:record?.title||'',
+   date:record?.date||'',
+   expTypes:Array.isArray(record?.expTypes)?record.expTypes:[],
+   samples:record?.samples||'',
+   device:record?.device||'',
+   steps:String(record?.steps||'').slice(0,3500),
+   raw:String(record?.raw||'').slice(0,3500),
+   reagents:items.slice(0,30)
+  };
+  if(ch==='server'){
+   return await callServer('bench_sheet',{kind,record:recPayload,instruction,currentSheet});
+  }
+  const userObj={...recPayload,...(instruction?{userInstruction:instruction}:{}),...(currentSheet?{existingSheetToRefine:currentSheet}:{})};
+  const reply=await callDirect([
+   {role:'system',content:sysPrompt},
+   {role:'user',content:JSON.stringify(userObj)}
+  ],{maxTokens:4096,jsonMode:true,temperature:0,reasoningEffort:cfg.organizeEffort||'auto'});
+  const parsed=stripJson(reply);
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('AI 未返回有效实验台方案');
+  return {kind,data:parsed};
+ }
+
  async function searchEuropePmc(techName){
   const q=encodeURIComponent('("Nature"[JOUR] OR "Cell"[JOUR] OR "Science"[JOUR]) AND "'+techName+'"');
   const url='https://www.ebi.ac.uk/europepmc/webservices/rest/search?query='+q+'&resultType=lite&pageSize=6&format=json&sort_cited=y';
@@ -831,5 +870,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,parseLabelText,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,parseLabelText,generateBenchSheet,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

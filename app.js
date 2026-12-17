@@ -1,6 +1,13 @@
 'use strict';
-const APP_VERSION='3.2.0';
+const APP_VERSION='3.3.0';
 const APP_CHANGELOG=[
+ ['v3.3.0',[
+  '上线完整「AI 实验台辅助工作台（Bench Workbench）」8 大高频防错工具（统一 3 大交互引擎，DeepSeek 一键生成，支持手机/平板实验台打勾、A4 打印与 Excel .csv 导出）',
+  '通用孔板与体系引擎：qPCR 96/384 孔交互排版 + 分步点样高亮防串孔 + 含余量 Master Mix 配制 + 细胞铺板（CCK-8/药物倍比梯度稀释 & DMSO >0.1% 自动预警）+ ELISA 孔板',
+  '流式 & 动物实验引擎：流式 EP 管盖 2–5 字符短码清单 + Surface/Intracellular 抗体 Cocktail 混合计算；小鼠终点取材（鼠号×脏器分装矩阵 + 自动备管汇总 + 瘤体积 V=0.5ab² 统计）；体内 mg/kg 含余量配液 + S 型均衡随机分组（一键写回分组）',
+  'WB / IF / 溶液引擎：WB 泳道排布 + BCA 等量上样自动算蛋白/RIPA体积 + kDa 推荐胶浓度；多色 IF 同种属一抗交叉反应自动红框冲突预警；工作液 C1V1=C2V2 与 DMSO 摩尔母液即时计算',
+  '精简桌面端顶栏：平时静默隐藏「已存本机 · 云端已同步」状态字样，仅在保存中或发生异常时自动提示'
+ ]],
  ['v3.2.0',[
   '全面重构为「纯 AI 驱动 · 宁缺毋滥」架构：彻底移除所有本机低质量正则推理（笔记切分、实验类型猜测、周期/24h时段正则、词表检索、Methods 离线拼接模板、Tesseract 离线 OCR 及浏览器低准度听写），全部语义理解 100% 交由 DeepSeek 完成',
   '新增云端后端「AI 自检自修闭环（Self-Repair）」：自动校验 JSON 结构完整性与多日步骤/周期天数一致性（如步骤已达 Day 20 而日程缺失或偏短），异常时自动由 DeepSeek 二次自修补全；Protocol 模板选型与融合亦交由 DeepSeek 一步精准完成',
@@ -81,7 +88,7 @@ function sortRecords(rows){
 }
 window.sortRecords=sortRecords;
 const uid=()=> 'BR-'+Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
-const fresh=()=>({id:uid(),project:'项目A',title:'',date:todayIso(),raw:'',steps:'',protocolSteps:null,samples:'',device:'',notes:'',type:'',expType:'',expTypes:[],items:[],lang:'zh',expSummary:null,refPaper:null,refCandidates:[],refFingerprint:'',aiMissing:[],schedule:null,timeSlots:[],draft:'',ok:false});
+const fresh=()=>({id:uid(),project:'项目A',title:'',date:todayIso(),raw:'',steps:'',protocolSteps:null,samples:'',device:'',notes:'',type:'',expType:'',expTypes:[],items:[],lang:'zh',expSummary:null,refPaper:null,refCandidates:[],refFingerprint:'',aiMissing:[],schedule:null,timeSlots:[],benchSheets:[],draft:'',ok:false});
 function normalizeRecord(recObj){
  const base=fresh();
  const out=Object.assign(base,recObj||{});
@@ -106,6 +113,7 @@ function normalizeRecord(recObj){
  out.aiMissing=Array.isArray(recObj?.aiMissing)?recObj.aiMissing.map(v=>String(v||'').trim()).filter(Boolean):[];
  out.schedule=(window.BenchSchedule&&recObj?.schedule)?window.BenchSchedule.normalizeSchedule(recObj.schedule,out.date,out.title||out.expType,out.id):null;
  out.timeSlots=(window.BenchSchedule&&Array.isArray(recObj?.timeSlots))?window.BenchSchedule.normalizeTimeSlots(recObj.timeSlots,out.date):[];
+ out.benchSheets=Array.isArray(recObj?.benchSheets)?recObj.benchSheets.slice(0,10):[];
  if(Array.isArray(recObj?.protocolSteps)&&recObj.protocolSteps.length){
   const strip=typeof stripLineNumberPrefix==='function'?stripLineNumberPrefix:(x=>String(x||'').trim());
   out.protocolSteps=recObj.protocolSteps.map(x=>({text:strip(x?.text||x),source:x?.source==='template'?'template':'user'})).filter(x=>x.text);
@@ -123,23 +131,33 @@ function normalizeRecord(recObj){
 const item=()=>({name:'',brand:'',cat:'',lot:'',spec:'',actual:'',photo:'',ocr:'',use:false});
 function esc(t){return xml(String(t)).replaceAll('"','&quot;').replaceAll("'","&#39;")}
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(notice);notice=setTimeout(()=>$('toast').hidden=true,4200)}
-function dialog(title,html){$('caption').textContent=title;$('inside').innerHTML=html;if(!$('modal').open)$('modal').showModal()}
+function dialog(title,html){$('caption').textContent=title;$('inside').innerHTML=html;$('modal').classList.remove('wideModal');if(!$('modal').open)$('modal').showModal()}
 $('close').onclick=()=>$('modal').close();
 function tx(mode,fn){return new Promise((resolve,reject)=>{const tr=db.transaction('records',mode),op=fn(tr.objectStore('records'));tr.oncomplete=()=>resolve(op?.result);tr.onabort=()=>reject(tr.error);tr.onerror=()=>reject(tr.error)})}
 function metaTx(mode,fn){return new Promise((resolve,reject)=>{const tr=db.transaction('meta',mode),op=fn(tr.objectStore('meta'));tr.oncomplete=()=>resolve(op?.result);tr.onabort=()=>reject(tr.error);tr.onerror=()=>reject(tr.error)})}
 function stateLabel(recObj){if(window.BenchSync&&typeof window.BenchSync.stateText==='function')return window.BenchSync.stateText(recObj);return recObj?.updated?'已存本机':'尚未保存'}
+function setStateText(txt){
+ const el=$('state');if(!el)return;
+ const s=String(txt||'');
+ el.textContent=s;
+ const isQuiet=!s||s==='尚未保存'||s==='已存本机'||s==='已存本机 · 云端已同步'||s==='已存本机 · 局域网已同步';
+ const isErr=/失败|待重试|过期/.test(s);
+ el.classList.toggle('quiet',isQuiet);
+ el.classList.toggle('err',isErr);
+}
+window.setBenchState=setStateText;
 function mark(invalidate=true){
  if(invalidate){r.ok=false;$('ok').checked=false;if(r.draft){r.previous=r.draft;r.draft='';$('draft').value='';$('out').hidden=true}}
- $('state').textContent='保存中…';dirty=true;revision++;clearTimeout(timer);timer=setTimeout(save,350)
+ setStateText('保存中…');dirty=true;revision++;clearTimeout(timer);timer=setTimeout(save,350)
 }
 async function save(){
  clearTimeout(timer);if(!r)return false;
  const ver=revision,obj=JSON.parse(JSON.stringify(r));delete obj._manualNew;if(Array.isArray(obj.items))for(const it of obj.items)delete it._status;obj.updated=Date.now();
  try{await tx('readwrite',s=>s.put(obj));all=sortRecords([obj,...all.filter(a=>a.id!==obj.id)]);list();if($('calendar')&&!$('calendar').hidden)renderCalendar();
  if(window.BenchSync)window.BenchSync.onLocalSave(obj.id);
- if(ver===revision&&r.id===obj.id){dirty=false;delete r._manualNew;r.updated=obj.updated;$('state').textContent=stateLabel(r)}
+ if(ver===revision&&r.id===obj.id){dirty=false;delete r._manualNew;r.updated=obj.updated;setStateText(stateLabel(r))}
  return true}
- catch(e){$('state').textContent='保存失败';toast('保存失败，请检查可用空间、退出隐私浏览并备份。');return false}
+ catch(e){setStateText('保存失败');toast('保存失败，请检查可用空间、退出隐私浏览并备份。');return false}
 }
 $('save').onclick=async()=>{if(await save())toast(window.BenchSync?.getServerInfo?.()?'记录已保存并同步云端':'记录已保存到本机')};
 function recordProject(a){
@@ -876,6 +894,7 @@ function setRecordTypes(nextList,opts={}){
  renderTypeChips();
  renderStepsBox();
  updateDetailSummary();
+ if(typeof renderBenchSheets==='function')renderBenchSheets();
 }
 function renderTypeChips(){
  const bar=$('typeChipsBar');if(!bar||!r)return;
@@ -1345,6 +1364,145 @@ function openProtocolLibraryModal(){
  drawModal(activeKey);
 }
 if($('protoOpenBtn'))$('protoOpenBtn').onclick=openProtocolLibraryModal;
+let activeBenchSheetId=null;
+function openBenchSheetZoomModal(sheet){
+ if(!sheet||!window.BenchSheet)return;
+ $('caption').textContent=(sheet?.data?.title||window.BenchSheet.getToolMeta(sheet.kind).label)+'（全屏视图）';
+ $('inside').replaceChildren();
+ $('modal').classList.add('wideModal');
+ if(!$('modal').open)$('modal').showModal();
+ window.BenchSheet.renderSheetBodyOnly($('inside'),sheet,{
+  onChange:()=>{sheet.updated=Date.now();mark(false);renderBenchSheets();},
+  onApplyGroups:grpStr=>{
+   if(!r)return;
+   r.samples=grpStr;renderSamplesField();updateDetailSummary();mark(false);
+   toast('已将均衡分组写回当前记录「样本或分组」');
+  }
+ });
+}
+async function createAiBenchSheet(kind,existingSheet=null,instruction=''){
+ if(!window.BenchSheet||!r)return;
+ if(!(await ensureAiReady('生成实验台辅助方案',{openLogin:true})))return;
+ try{
+  const res=await window.BenchAI.generateBenchSheet(kind,r,{
+   instruction,
+   currentSheet:existingSheet?existingSheet.data:null
+  });
+  if(!Array.isArray(r.benchSheets))r.benchSheets=[];
+  if(existingSheet){
+   existingSheet.data=res.data;
+   existingSheet.updated=Date.now();
+   activeBenchSheetId=existingSheet.id;
+  }else{
+   const newSheet={id:'BS-'+Math.random().toString(36).slice(2,8).toUpperCase(),kind:res.kind||kind,created:Date.now(),updated:Date.now(),data:res.data};
+   r.benchSheets.push(newSheet);
+   activeBenchSheetId=newSheet.id;
+  }
+  if($('detailBox'))$('detailBox').open=true;
+  renderBenchSheets();
+  mark(false);
+  toast(existingSheet?'AI 已按新要求更新实验台方案':'已由 AI 生成「'+window.BenchSheet.getToolMeta(kind).label+'」方案');
+ }catch(e){
+  toast('AI 生成失败（'+(e.message||'网络异常')+'），请稍后重试');
+ }
+}
+function openBenchToolPickerModal(){
+ const BS=window.BenchSheet;
+ if(!BS||!r)return;
+ const curTypes=recordTypes(r);
+ const suggested=new Set(BS.suggestToolsForTypes(curTypes).map(x=>x.kind));
+ const cardsHtml=BS.TOOLS.map(t=>{
+  const isSug=suggested.has(t.kind);
+  return '<div class="bsToolCard'+(isSug?' suggested':'')+'">'+
+   '<div class="bsToolTop"><b>'+esc(t.label)+'</b>'+(isSug?'<span class="bsRecTag">推荐</span>':'')+'</div>'+
+   '<p class="sub" style="margin:3px 0 8px">'+esc(t.desc)+'</p>'+
+   '<div class="row" style="gap:6px">'+
+    '<button type="button" class="primary smBtn bsPickAi" data-kind="'+esc(t.kind)+'">✨ AI 按记录生成</button>'+
+    '<button type="button" class="softBtn smBtn bsPickBlank" data-kind="'+esc(t.kind)+'">🧮 空白计算器</button>'+
+   '</div></div>';
+ }).join('');
+ dialog('实验台辅助工具箱（共 8 类高精度防错辅助）','<p class="sub" style="margin:0 0 10px">AI 会自动读取当前口述、分组、试剂与步骤预先排好孔板、分管与配液，现场支持直接打勾防错与打印导出。</p><div class="bsToolGrid">'+cardsHtml+'</div>');
+ $('inside').onclick=async e=>{
+  const aiBtn=e.target.closest('.bsPickAi'),blBtn=e.target.closest('.bsPickBlank');
+  if(aiBtn){
+   const k=aiBtn.dataset.kind;
+   aiBtn.disabled=true;aiBtn.textContent='AI 生成中…';
+   await createAiBenchSheet(k);
+   if($('modal').open)$('modal').close();
+  }else if(blBtn){
+   const k=blBtn.dataset.kind;
+   if(!Array.isArray(r.benchSheets))r.benchSheets=[];
+   const blank=BS.createBlankSheet(k,r);
+   r.benchSheets.push(blank);
+   activeBenchSheetId=blank.id;
+   if($('detailBox'))$('detailBox').open=true;
+   $('modal').close();
+   renderBenchSheets();
+   mark(false);
+  }
+ };
+}
+if($('benchToolBtn'))$('benchToolBtn').onclick=openBenchToolPickerModal;
+function renderBenchSheets(){
+ const host=$('benchSheetHost'),BS=window.BenchSheet;
+ if(!host||!BS||!r)return;
+ const sheets=Array.isArray(r.benchSheets)?r.benchSheets:[];
+ const suggestions=BS.suggestToolsForTypes(recordTypes(r));
+ if(!sheets.length&&!suggestions.length){
+  host.hidden=true;host.replaceChildren();return;
+ }
+ host.hidden=false;
+ if(!sheets.length){
+  const strip=document.createElement('div');strip.className='bsSuggestBar';
+  const lbl=document.createElement('span');lbl.className='bsSuggestLbl';lbl.textContent='实验台辅助';
+  strip.append(lbl);
+  for(const s of suggestions.slice(0,3)){
+   const btn=document.createElement('button');btn.type='button';btn.className='bsSuggestBtn';
+   btn.textContent='✨ 生成'+s.short;
+   btn.title=s.desc;
+   btn.onclick=async()=>{
+    btn.disabled=true;const prev=btn.textContent;btn.textContent='AI 生成中…';
+    try{await createAiBenchSheet(s.kind);}finally{btn.disabled=false;btn.textContent=prev;}
+   };
+   strip.append(btn);
+  }
+  const more=document.createElement('button');more.type='button';more.className='ghostBtn smBtn';more.textContent='全部工具…';
+  more.onclick=openBenchToolPickerModal;
+  strip.append(more);
+  host.replaceChildren(strip);
+  return;
+ }
+ if(!sheets.some(s=>s.id===activeBenchSheetId))activeBenchSheetId=sheets[0].id;
+ const tabsRow=document.createElement('div');tabsRow.className='bsTabs';
+ for(const sh of sheets){
+  const b=document.createElement('button');b.type='button';
+  b.className='bsTabBtn'+(sh.id===activeBenchSheetId?' on':'');
+  b.textContent=sh?.data?.title||BS.getToolMeta(sh.kind).short;
+  b.onclick=()=>{activeBenchSheetId=sh.id;renderBenchSheets();};
+  tabsRow.append(b);
+ }
+ const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='bsTabAdd';addBtn.textContent='＋ 添加工具';
+ addBtn.onclick=openBenchToolPickerModal;
+ tabsRow.append(addBtn);
+ const bodyWrap=document.createElement('div');
+ const active=sheets.find(s=>s.id===activeBenchSheetId)||sheets[0];
+ BS.renderSheet(bodyWrap,active,{
+  onChange:()=>{active.updated=Date.now();mark(false);},
+  onRemove:target=>{
+   if(!confirm('移除这张实验台辅助表？'))return;
+   r.benchSheets=sheets.filter(x=>x.id!==target.id);
+   activeBenchSheetId=r.benchSheets[0]?.id||null;
+   renderBenchSheets();mark(false);
+  },
+  onRefine:(target,txt)=>createAiBenchSheet(target.kind,target,txt),
+  onZoom:target=>openBenchSheetZoomModal(target),
+  onApplyGroups:grpStr=>{
+   r.samples=grpStr;renderSamplesField();updateDetailSummary();mark(false);
+   toast('已将均衡分组写回当前记录「样本或分组」');
+  }
+ });
+ host.replaceChildren(tabsRow,bodyWrap);
+}
 function updateScheduleUi(){
  updateScheduleMetaText();
  const sched=r?.schedule||null;
@@ -1477,9 +1635,9 @@ if($('schedBadge'))$('schedBadge').onclick=()=>{
 if($('typeBadge'))$('typeBadge').onclick=openTypePicker;
 function render(){
  stepsEditMode=false;
- for(const k of fields)if($(k))$(k).value=r[k];$('code').textContent=r.id;$('state').textContent=stateLabel(r);
- updateProjectPill();updateDatePill();updateTypeBadge();renderSamplesField();renderDeviceField();renderStepsBox();updateDetailSummary();updateScheduleUi();
- const hasDetail=Boolean(recordTypes(r).length||(r.samples||'').trim()||(r.device||'').trim()||(r.steps||'').trim()||(r.notes||'').trim()||r.schedule||(r.timeSlots&&r.timeSlots.length));
+ for(const k of fields)if($(k))$(k).value=r[k];$('code').textContent=r.id;setStateText(stateLabel(r));
+ updateProjectPill();updateDatePill();updateTypeBadge();renderSamplesField();renderDeviceField();renderStepsBox();updateDetailSummary();updateScheduleUi();if(typeof renderBenchSheets==='function')renderBenchSheets();
+ const hasDetail=Boolean(recordTypes(r).length||(r.samples||'').trim()||(r.device||'').trim()||(r.steps||'').trim()||(r.notes||'').trim()||r.schedule||(r.timeSlots&&r.timeSlots.length)||(r.benchSheets&&r.benchSheets.length));
  if($('detailBox'))$('detailBox').open=hasDetail;
  if($('notesBox'))$('notesBox').open=Boolean((r.notes||'').trim());
  if($('schedBox'))$('schedBox').open=Boolean(r.schedule||(r.timeSlots&&r.timeSlots.length));

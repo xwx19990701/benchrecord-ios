@@ -184,6 +184,9 @@ function recordToMarkdown(rec){
  if(rec?.notes?.trim()){
   lines.push('## 备注',rec.notes.trim(),'');
  }
+ if(Array.isArray(rec?.benchSheets)&&rec.benchSheets.length&&typeof window!=='undefined'&&window.BenchSheet?.sheetsToMarkdown){
+  lines.push(...window.BenchSheet.sheetsToMarkdown(rec.benchSheets));
+ }
  if(rec?.draft?.trim()){
   lines.push('## Methods 草稿',rec.draft.trim(),'');
   if(rec.refPaper?.title){
