@@ -83,7 +83,25 @@ function migrateExpType(raw){
  return '其他-'+s.replace(/^其他[-—·]\s*/,'');
 }
 function splitTagList(str){
- return Array.from(new Set(String(str||'').split(/[、，,；;\n]+/).map(x=>x.trim()).filter(Boolean)));
+ const s=String(str||'');
+ if(!s.trim())return [];
+ const out=[];
+ let cur='',depth=0;
+ for(const ch of s){
+  if(ch==='\n'||ch==='\r'){
+   if(cur.trim())out.push(cur.trim());
+   cur='';depth=0;continue;
+  }
+  if(ch==='('||ch==='（'||ch==='['||ch==='【'){depth++;cur+=ch;continue;}
+  if(ch===')'||ch==='）'||ch===']'||ch==='】'){depth=Math.max(0,depth-1);cur+=ch;continue;}
+  if(depth===0&&(ch==='、'||ch==='，'||ch===','||ch==='；'||ch===';')){
+   if(cur.trim())out.push(cur.trim());
+   cur='';continue;
+  }
+  cur+=ch;
+ }
+ if(cur.trim())out.push(cur.trim());
+ return Array.from(new Set(out));
 }
 function techNamePair(r){
  const expStr=String(r?.expType||'').trim();

@@ -1,4 +1,4 @@
-const cache="bench-777c586d9bbc", files=["./", "./ai.js", "./app.js", "./audio.js", "./benchsheet.js", "./icon.png", "./index.html", "./manifest.webmanifest", "./model.js", "./protocols.js", "./pubmed.js", "./schedule.js", "./small.png", "./style.css", "./sync.js", "./vendor/fflate.js", "./vendor/NOTICE.txt", "./vendor/qrcode.js"];
+const cache="bench-19eb829eb422", files=["./", "./ai.js", "./app.js", "./audio.js", "./benchsheet.js", "./icon.png", "./index.html", "./manifest.webmanifest", "./model.js", "./protocols.js", "./pubmed.js", "./schedule.js", "./small.png", "./style.css", "./sync.js", "./vendor/fflate.js", "./vendor/NOTICE.txt", "./vendor/qrcode.js"];
 self.oninstall=e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(files)).then(()=>self.skipWaiting()));
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('bench-')&&k!==cache).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
 self.onfetch=e=>{

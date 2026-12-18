@@ -240,8 +240,8 @@
   return window.BenchSync.postJson(srv.url+'/api/ai',{'Content-Type':'application/json','X-Bench-Session':srv.token},{op,...payload},115000);
  }
 
-  const ORGANIZE_PROMPT_VER='v3.2.0';
-  const ORG_CACHE_KEY='bench.ai.orgCache.v320';
+  const ORGANIZE_PROMPT_VER='v3.4.2';
+  const ORG_CACHE_KEY='bench.ai.orgCache.v342';
   const orgMemCache=new Map();
   function readOrgCache(key){
    if(orgMemCache.has(key))return orgMemCache.get(key);
@@ -268,13 +268,13 @@
 
   const ORGANIZE_SYS=
    '你是严谨的生物医学科研实验记录助手。请将用户的口述实验笔记整理为结构化 JSON（仅输出合法 JSON 对象，不要 markdown 代码块或额外解释）。\n'+
-   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"样本或分组（多组用顿号、分隔，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"protocolSteps":null,"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":{"startDate":"YYYY-MM-DD","days":20,"label":"≤16字计划名","rules":[{"kind":"days","days":[1],"task":"操作名"},{"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"操作名"}]},"timeSlots":[]}\n'+
+   'JSON 格式：{"title":"≤12字精简标题","expTypes":["一级大类-简洁二级项"],"samples":"独立分组或样本名称（每项渲染为独立胶囊，用顿号、分隔；禁止用总括前缀加括号把多组包在一起，品系/周龄写入steps，无则空串）","device":"仪器或软件（多个用顿号、分隔，无则空串）","steps":["步骤1","步骤2"],"protocolSteps":null,"notes":"仅放无关实验步骤的随手备注（情绪、提醒等，没有则必须留空串）","reagents":[{"name":"试剂或耗材名称","brand":"品牌/公司，未提及留空","cat":"货号，未提及留空","lot":"批号，未提及留空","actual":"本次实际用量/浓度/给药方式","spec":"标签规格，未提及留空"}],"schedule":{"startDate":"YYYY-MM-DD","days":20,"label":"≤16字计划名","rules":[{"kind":"days","days":[1],"task":"操作名"},{"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"操作名"}]},"timeSlots":[]}\n'+
    '严格规则：\n'+
    '1. title 必须精简概括（不超过 12 个汉字，如“饮食干预+PD1荷瘤”“GAPDH 蛋白 WB”）。\n'+
    '2. expTypes 必须是数组！一条记录可能依次包含多个实验（如先做体内小鼠、再取瘤做流式），请由你独立判断并按实验流程先后顺序列出全部匹配类型，严格使用五大类格式：体内实验(-小鼠/-大鼠/-活体成像/-行为学/-其他动物)、体外实验(-WB/-qPCR/-流式/-ELISA/-细胞培养/-转染与病毒/-增殖与凋亡/-共培养与代谢/-IF与共聚焦/-IHC与切片/-Co-IP与ChIP/-核酸蛋白提取)、数据分析(-转录组/-单细胞/-代谢组/-蛋白组/-生信与统计)、临床样本(-IHC/-流式分选/-血常规与生化/-样本库处理)、其他(-微生物与药敏/-电镜与结构/-其他实验)。\n'+
    '3. steps 与 protocolSteps（用于直接打印对照执行的完整「实验步骤」）：多日周期方案（如 20–21 天饮食干预+造模+隔天给药+测瘤+收瘤）必须按 Day 1 至终点的时间顺序完整、清晰、一步一步写出整个周期各阶段要做的全部客观操作（如“Day 1：……”“Day 7：……”“Day 12/14/16/18：……”“Day 20：……”），保留浓度/剂量/时间/温度/体积等精确参数。若提供指定 Protocol 或可用标准/自定义 Protocol 参考库，请由你自主选择最匹配的 1 个 SOP 输出 protocolSteps([{"text":"...","source":"user"|"template"}])，对应阶段改写为实操标 "user"，未提及阶段保留模板标 "template"，原文多出的各天操作全保留标 "user"（无匹配 SOP 时 protocolSteps 设为 null）。\n'+
    '4. notes（「备注」）只放真正无关实验执行步骤的主观情绪/闲聊；能指导实验操作的步骤、周期节点（第几天打药/接种/取材）与定时操作绝不放进 notes（无则输出 ""）。\n'+
-   '5. reagents 提取明确提及的试剂/药物/抗体/耗材，严禁编造品牌货号；samples/device 多项用顿号（、）分隔。\n'+
+   '5. reagents 提取明确提及的试剂/药物/抗体/耗材，严禁编造品牌货号；samples 仅放可直接渲染为独立胶囊的分组或样本名（用顿号、分隔），严禁把小鼠品系/周龄等总述前缀加括号包住多个分组（错误：“6周龄C57小鼠（A组、B组，每组5只）”；正确：“PBS对照组 (n=5)、IgG同型对照组 (n=5)、anti-PD-1单药组 (n=5)”），品系周龄完整写进 steps；device 仅放仪器或软件名（多个用顿号分隔）。\n'+
    '6. schedule（单次实验填 null）必须严格包含 startDate、days、label 与 rules（{"kind":"days","days":[...],"task":"..."} 或 {"kind":"every","interval":2,"startDay":1,"endDay":20,"task":"..."}）。按记录日期 = Day 1 精确推演，schedule.days 必须 ≥ steps 中最大天数且 rules 列出所有跨天操作（如 [1]、[7]、[12,14,16,18]、[20]）。\n'+
    '7. timeSlots 拆解24小时日内时段（如“9点起每4小时细胞干预共3次”）为 [{"date":"YYYY-MM-DD","startTime":"09:00","endTime":"09:30","task":"..."}]。';
 
@@ -310,6 +310,25 @@
    return maxDay;
   }
 
+  function hasWrappedMultiGroupSample(raw){
+   const s=String(raw||'').trim();
+   if(!s)return false;
+   let depth=0,hasTopSep=false,dunhaoInParen=0,sepInParen=0,inParenText='';
+   for(const ch of s){
+    if(ch==='('||ch==='（'||ch==='['||ch==='【'){depth++;continue;}
+    if(ch===')'||ch==='）'||ch===']'||ch==='】'){depth=Math.max(0,depth-1);continue;}
+    if(depth===0){
+     if(ch==='、'||ch==='，'||ch===','||ch==='；'||ch===';'||ch==='\n')hasTopSep=true;
+    }else{
+     inParenText+=ch;
+     if(ch==='、')dunhaoInParen++;
+     if(ch==='、'||ch==='，'||ch===','||ch==='；'||ch===';')sepInParen++;
+    }
+   }
+   if(hasTopSep)return false;
+   return dunhaoInParen>=1||(sepInParen>=1&&/(?:组|对照)/.test(inParenText));
+  }
+
   function findOrganizeIssues(parsed){
    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return ['顶层输出必须是合法 JSON 对象'];
    const issues=[];
@@ -341,6 +360,10 @@
     }
    }else if(maxStepDay>=2){
     issues.push('steps 已包含 Day '+maxStepDay+' 多日节点，请补充完整 schedule');
+   }
+   const sampleStr=Array.isArray(parsed.samples)?parsed.samples.map(x=>String(x||'').trim()).filter(Boolean).join('、'):(typeof parsed.samples==='string'?parsed.samples.trim():'');
+   if(sampleStr&&hasWrappedMultiGroupSample(sampleStr)){
+    issues.push('samples 不得把总述前缀和多个分组包在同一对括号里（如“6周龄C57小鼠（A组、B组，每组5只）”）；请拆成每个分组独立用顿号、分隔（如“PBS对照组 (n=5)、IgG同型对照组 (n=5)”），品系与周龄写入 steps');
    }
    return issues;
   }
@@ -458,8 +481,8 @@
    expType,
    expTypes,
    type,
-   samples:cleanField(data.samples),
-   device:cleanField(data.device),
+   samples:Array.isArray(data.samples)?data.samples.map(cleanField).filter(Boolean).join('、'):cleanField(data.samples),
+   device:Array.isArray(data.device)?data.device.map(cleanField).filter(Boolean).join('、'):cleanField(data.device),
    steps:stepsStr,
    protocolSteps,
    notes:notesStr,
