@@ -1,6 +1,10 @@
 'use strict';
-const APP_VERSION='3.4.0';
+const APP_VERSION='3.4.1';
 const APP_CHANGELOG=[
+ ['v3.4.1',[
+  '修复桌面端（含桌面版 PWA 窗口）在窗口较矮时触发自动滚屏导致「实验记录 / 周期日程 / 保存 / 登录」顶栏及左上角被截断且无法滑回最顶端的显示 Bug',
+  '将「示例」替换为更贴近科研日常大白话的体内小鼠荷瘤 PD-1 联合治疗口述范例（含分组、打耳标、皮下种瘤、隔三日给药与终点取材）'
+ ]],
  ['v3.4.0',[
   '新增右下角全局「✦ AI 精修」常驻浮窗与快捷键 Ctrl+K（Mac 为 ⌘+K）：支持打字或实时语音直接提出跨栏目精细修正需求，精准修改实验步骤、周期日程、24h 时段、试剂标签、实验台工具、Methods 初稿甚至跨记录分类与项目归属',
   '局部精准补丁与照片零损伤架构：仅更新用户提及的字段并高亮闪烁提示，未提及的内容与已上传试剂标签照片 100% 原样保留；精修同时改写 Methods 初稿时不误清正稿',
@@ -138,6 +142,26 @@ const item=()=>({name:'',brand:'',cat:'',lot:'',spec:'',actual:'',photo:'',ocr:'
 function esc(t){return xml(String(t)).replaceAll('"','&quot;').replaceAll("'","&#39;")}
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(notice);notice=setTimeout(()=>$('toast').hidden=true,4200)}
 function dialog(title,html){$('caption').textContent=title;$('inside').innerHTML=html;$('modal').classList.remove('wideModal');if(!$('modal').open)$('modal').showModal()}
+function scrollElIntoCanvas(el,block='center'){
+ if(!el)return;
+ const wrap=document.querySelector('.canvasWrap');
+ const cs=wrap?getComputedStyle(wrap):null;
+ const isWrapScroll=Boolean(wrap&&cs&&(cs.overflowY==='auto'||cs.overflowY==='scroll')&&wrap.scrollHeight>wrap.clientHeight+1);
+ if(isWrapScroll){
+  const wr=wrap.getBoundingClientRect(),er=el.getBoundingClientRect();
+  if(block==='nearest'){
+   if(er.top<wr.top)wrap.scrollTo({top:Math.max(0,wrap.scrollTop+(er.top-wr.top)-12),behavior:'smooth'});
+   else if(er.bottom>wr.bottom)wrap.scrollTo({top:Math.max(0,wrap.scrollTop+(er.bottom-wr.bottom)+12),behavior:'smooth'});
+  }else{
+   const targetTop=wrap.scrollTop+(er.top-wr.top)-Math.max(0,(wrap.clientHeight-er.height)/2);
+   wrap.scrollTo({top:Math.max(0,targetTop),behavior:'smooth'});
+  }
+  if(document.documentElement.scrollTop)document.documentElement.scrollTop=0;
+  if(document.body.scrollTop)document.body.scrollTop=0;
+  return;
+ }
+ el.scrollIntoView({block});
+}
 $('close').onclick=()=>$('modal').close();
 function tx(mode,fn){return new Promise((resolve,reject)=>{const tr=db.transaction('records',mode),op=fn(tr.objectStore('records'));tr.oncomplete=()=>resolve(op?.result);tr.onabort=()=>reject(tr.error);tr.onerror=()=>reject(tr.error)})}
 function metaTx(mode,fn){return new Promise((resolve,reject)=>{const tr=db.transaction('meta',mode),op=fn(tr.objectStore('meta'));tr.oncomplete=()=>resolve(op?.result);tr.onabort=()=>reject(tr.error);tr.onerror=()=>reject(tr.error)})}
@@ -1047,13 +1071,13 @@ function renderDatePopover(){
   if($('detailBox'))$('detailBox').open=true;
   if($('schedBox'))$('schedBox').open=true;
   updateScheduleUi();mark(false);
-  $('schedEditor')?.scrollIntoView({block:'center'});
+  scrollElIntoCanvas($('schedEditor'),'center');
  };
  if($('popEditSched'))$('popEditSched').onclick=()=>{
   closeDatePopover();
   if($('detailBox'))$('detailBox').open=true;
   if($('schedBox'))$('schedBox').open=true;
-  $('schedEditor')?.scrollIntoView({block:'center'});
+  scrollElIntoCanvas($('schedEditor'),'center');
  };
  if($('popJumpWeek'))$('popJumpWeek').onclick=()=>{
   calDate=r.schedule?.startDate||curDate;
@@ -1756,10 +1780,12 @@ async function ensureAiReady(featureName,{needVision=false,needAsr=false,openLog
 $('sample').onclick=async()=>{
  if(dirty||r.updated){if(!await loadRecord())return;}
  if(dirty)return;
- r.project='项目A';r.title='示例 · WB 样本核对';r.raw='今天做了 WB。样本是 A1 和 A2。仪器是 Imager 01。先核对样本编号，然后保存图像。备注：示例仅用于体验。';
+ r.project='项目A';
+ r.title='示例 · 小鼠荷瘤 PD-1 治疗';
+ r.raw='刚从动物房出来记一下，今天给 20 只 6 周龄雌性 C57BL/6 小鼠打了耳标、称了体重，按瘤体积均分成 4 组（每组 5 只）：PBS 对照组、同型对照 IgG 组、anti-PD-1 单药组，还有联合代谢物处理组。今天算 Day 1，下午开始皮下接种 MC38 结肠癌细胞，每只右胁皮下打 1×10^6 个细胞（100 μL PBS 重悬）。等第 7 天成瘤稳定后开始腹腔给药，anti-PD-1 抗体按 10 mg/kg、每 3 天打一次（第 7、10、13、16 天一共打 4 次），每次给药前顺手用游标卡尺量一下肿瘤长短径并拿电子天平称体重。计划第 21 天统一安乐死取材，收肿瘤称重一部分冻存、一部分留着消化做流式看 CD8+ T 细胞，顺便取脾脏和血清。顺带记一笔，今天有两只小鼠有点咬架，换了新垫料后续注意观察。';
  render();mark();
  if(window.BenchAI?.isReady?.())$('parse').click();
- else toast('已载入示例记录，请点右上角「登录」后点击「整理记录 →」体验 DeepSeek AI 整理');
+ else toast('已载入体内小鼠示例，请点右上角「登录」后点击「整理记录 →」体验 AI 整理');
 };
 $('parse').onclick=async()=>{
  if(!r.raw.trim())return toast('请先输入或口述一段记录');
@@ -1794,7 +1820,7 @@ $('parse').onclick=async()=>{
   if(r.schedule)partsMsg.push('写入 '+r.schedule.days+' 天周期日程');
   if(r.timeSlots.length)partsMsg.push('识别 '+r.timeSlots.length+' 个 24h 时段');
   toast(partsMsg.join('，'));
-  ($('stepsRich')&&!$('stepsRich').hidden?$('stepsRich'):$('steps'))?.scrollIntoView?.({block:'center'});
+  scrollElIntoCanvas($('stepsRich')&&!$('stepsRich').hidden?$('stepsRich'):$('steps'),'center');
  }catch(e){
   toast('AI 整理失败（'+(e.message||'网络异常')+'），已保留当前记录未覆盖，请稍后重试');
  }finally{
@@ -1945,7 +1971,7 @@ function items(){
  suggest();$('items').append(el)
  })
 }
-$('addItem').onclick=()=>{r.items.push(item());items();mark();$('items').lastChild.scrollIntoView({block:'center'})};
+$('addItem').onclick=()=>{r.items.push(item());items();mark();scrollElIntoCanvas($('items').lastChild,'center')};
 const isImageFile=f=>Boolean(f&&(String(f.type||'').startsWith('image/')||/\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(f.name||'')));
 async function fileToJpegDataUrl(file){
  const img=new Image(),url=URL.createObjectURL(file);
@@ -1988,7 +2014,7 @@ async function importImageFiles(fileList,targetItem=null){
  if(!added.length){if(decodeErrors)toast('图片无法解码，请使用 JPG 或 PNG 格式');return;}
  mark();items();
  for(const x of added)ocr(x);
- $('items').lastChild?.scrollIntoView?.({block:'nearest'});
+ scrollElIntoCanvas($('items').lastChild,'nearest');
  if(added.length>1)toast('已导入 '+added.length+' 张照片，正在依次识别…');
 }
 const isMobileDevice=Boolean(A||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>0&&window.innerWidth<=900&&!/Windows NT/i.test(navigator.userAgent))||(window.matchMedia?.('(pointer: coarse)')?.matches&&window.innerWidth<=900));
@@ -3065,7 +3091,7 @@ $('generate').onclick=async()=>{
  try{
   const res=await window.BenchAI.generateMethods(r,r.refPaper);
   if(prevDraft)r.previous=prevDraft;
-  r.draft=res.draft;r.aiMissing=res.missing;mark(false);writing();$('draft').scrollIntoView({block:'center'});
+  r.draft=res.draft;r.aiMissing=res.missing;mark(false);writing();scrollElIntoCanvas($('draft'),'center');
  }catch(e){
   toast('AI 撰写失败（'+(e.message||'网络异常')+'），已保留原稿未覆盖，请稍后重试');
  }finally{
