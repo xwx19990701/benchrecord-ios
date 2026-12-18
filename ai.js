@@ -4,7 +4,8 @@
  const PRESETS={
   deepseek:{label:'DeepSeek V4 Flash（deepseek-flash 文本+识图）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-flash',vision:'deepseek-flash'},
   deepseek_pro:{label:'DeepSeek V4 Pro（deepseek-v4-pro 旗舰推理 + flash 识图）',url:'https://api.deepseek.com/chat/completions',text:'deepseek-v4-pro',vision:'deepseek-flash'},
-  zhipu:{label:'智谱 BigModel（glm-4-flash + glm-4v-flash）',url:'https://open.bigmodel.cn/api/paas/v4/chat/completions',text:'glm-4-flash',vision:'glm-4v-flash'},
+  zhipu:{label:'智谱 BigModel 免费版（glm-4.7-flash + glm-4.6v-flash）',url:'https://open.bigmodel.cn/api/paas/v4/chat/completions',text:'glm-4.7-flash',vision:'glm-4.6v-flash'},
+  zhipu_53:{label:'智谱 BigModel GLM-5.3 Flash（glm-5.3-flash 文本+识图）',url:'https://open.bigmodel.cn/api/paas/v4/chat/completions',text:'glm-5.3-flash',vision:'glm-5.3-flash'},
   dashscope:{label:'阿里云百炼（通义千问 Qwen）',url:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',text:'qwen-plus',vision:'qwen-vl-max'},
   siliconflow:{label:'硅基流动 SiliconFlow',url:'https://api.siliconflow.cn/v1/chat/completions',text:'Qwen/Qwen2.5-72B-Instruct',vision:'Qwen/Qwen2.5-VL-72B-Instruct'},
   custom:{label:'自定义 OpenAI 兼容接口',url:'',text:'',vision:''}
@@ -193,8 +194,10 @@
  async function callDirect(messages,{model,temperature=0,maxTokens=2000,jsonMode=false,reasoningEffort='auto',allowRetry=true}={}){
   const headers={'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey};
   const useModel=model||cfg.textModel;
-  const effort=normalizeEffort(reasoningEffort);
-  const isReasoning=/deepseek-(?:flash|v4|reasoner)/i.test(useModel)||/\b(?:r1|o1|o3|o4)\b/i.test(useModel);
+  const rawEffort=normalizeEffort(reasoningEffort);
+  const isForcedThinking=/glm-5/i.test(useModel);
+  const effort=(isForcedThinking&&rawEffort==='none')?'low':rawEffort;
+  const isReasoning=/deepseek-(?:flash|v4|reasoner)/i.test(useModel)||/glm-(?:4\.[5-9]|5)/i.test(useModel)||/\b(?:r1|o1|o3|o4)\b/i.test(useModel);
   const effectiveMax=isReasoning
    ?(effort==='max'?Math.max(maxTokens,32768):(effort==='auto'||effort==='high')?Math.max(maxTokens,16384):effort==='low'?Math.max(maxTokens,8192):Math.max(maxTokens,4096))
    :(effort==='max'||effort==='high'?Math.min(8192,Math.max(maxTokens,6000)):effort==='low'?Math.max(maxTokens,4096):Math.max(maxTokens,3200));
@@ -206,7 +209,9 @@
     if(jsonMode)body.response_format={type:'json_object'};
     if(effort!=='auto'){
      body.reasoning_effort=effort;
-     if(String(cfg.baseUrl||'').includes('deepseek.com'))body.thinking={type:effort==='none'?'disabled':'enabled'};
+     if(String(cfg.baseUrl||'').includes('deepseek.com')||String(cfg.baseUrl||'').includes('bigmodel.cn')){
+      body.thinking={type:effort==='none'?'disabled':'enabled'};
+     }
     }
    }else if(level===1&&effort!=='auto'){
     body.reasoning_effort=effort;
@@ -226,8 +231,13 @@
   }
   const content=String(res?.choices?.[0]?.message?.content||'').trim();
   if(!content){
-   if(allowRetry&&effort!=='none'){
-    return await callDirect(messages,{model:useModel,temperature,maxTokens:Math.max(maxTokens,4096),jsonMode,reasoningEffort:'none',allowRetry:false});
+   if(allowRetry){
+    if(isForcedThinking&&effort!=='low'){
+     return await callDirect(messages,{model:useModel,temperature,maxTokens:Math.max(maxTokens,8192),jsonMode,reasoningEffort:'low',allowRetry:false});
+    }
+    if(!isForcedThinking&&effort!=='none'){
+     return await callDirect(messages,{model:useModel,temperature,maxTokens:Math.max(maxTokens,4096),jsonMode,reasoningEffort:'none',allowRetry:false});
+    }
    }
    throw new Error('AI 模型思考耗尽或返回空正文，请重试或切换思考强度');
   }
@@ -756,7 +766,9 @@
    $('inside').innerHTML='<p class="errText">'+esc(err.message||'无权访问或登录已过期')+'</p>';
    return;
   }
-  const curPreset=(cur.baseUrl||'').includes('deepseek.com')&&cur.textModel==='deepseek-v4-pro'?'deepseek_pro':(cur.preset||'zhipu');
+  const curPreset=(cur.baseUrl||'').includes('deepseek.com')&&cur.textModel==='deepseek-v4-pro'
+   ?'deepseek_pro'
+   :((cur.baseUrl||'').includes('bigmodel.cn')&&cur.textModel==='glm-5.3-flash'?'zhipu_53':(cur.preset||'zhipu'));
   const curOrgEffort=normalizeEffort(cur.organizeEffort);
   const curMethEffort=normalizeEffort(cur.methodsEffort);
   let savedPreset=curPreset,savedBaseUrl=cur.baseUrl||'';
@@ -766,12 +778,14 @@
    ['deepseek-flash','deepseek-flash（推荐）'],
    ['deepseek-v4-pro','deepseek-v4-pro（旗舰）'],
    ['deepseek-chat','deepseek-chat（旧版）'],
-   ['glm-4-flash','glm-4-flash'],
+   ['glm-5.3-flash','glm-5.3-flash'],
+   ['glm-4.7-flash','glm-4.7-flash（免费）'],
    ['qwen-plus','qwen-plus']
   ];
   const VISION_CHIPS=[
    ['deepseek-flash','deepseek-flash（推荐）'],
-   ['glm-4v-flash','glm-4v-flash'],
+   ['glm-5.3-flash','glm-5.3-flash'],
+   ['glm-4.6v-flash','glm-4.6v-flash（免费）'],
    ['qwen-vl-max','qwen-vl-max'],
    ['','关闭识图']
   ];
@@ -788,15 +802,15 @@
    '<form id="devAiForm" style="margin-top:10px">'+
    '<label>模型服务商<select id="devPreset">'+presetOpts+'</select></label>'+
    '<label>开发者 API Key<span id="devKeyMask">'+(cur.keyMask?'（当前已存：'+esc(cur.keyMask)+'，留空沿用）':'')+'</span><input type="password" id="devKey" autocomplete="off" placeholder="'+(cur.hasKey?'留空沿用原密钥，或粘贴新 Key 替换':'输入 DeepSeek / 智谱 API Key')+'"></label>'+
-   '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-flash、deepseek-v4-pro 或 glm-4-flash"></label>'+
+   '<label>文本整理 / Methods 模型<input id="devText" required value="'+esc(cur.textModel||'')+'" placeholder="如 deepseek-flash、glm-5.3-flash 或 glm-4.7-flash"></label>'+
    '<div id="devTextChips" class="modelChips" role="group" aria-label="文本模型快捷选择">'+renderChips(TEXT_CHIPS,'devText')+'</div>'+
-   '<label>照片识图模型（留空则关闭照片 AI 识图）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash 或 glm-4v-flash"></label>'+
+   '<label>照片识图模型（留空则关闭照片 AI 识图）<input id="devVision" value="'+esc(cur.visionModel||'')+'" placeholder="如 deepseek-flash、glm-5.3-flash 或 glm-4.6v-flash"></label>'+
    '<div id="devVisionChips" class="modelChips" role="group" aria-label="识图模型快捷选择">'+renderChips(VISION_CHIPS,'devVision')+'</div>'+
    '<div class="effortGrid">'+
     '<label>整理记录 / 识图思考强度<select id="devOrganizeEffort">'+buildEffortOpts(curOrgEffort)+'</select></label>'+
     '<label>Methods / 文献思考强度<select id="devMethodsEffort">'+buildEffortOpts(curMethEffort)+'</select></label>'+
    '</div>'+
-   '<p class="sub" style="margin:-2px 0 8px">适用于 DeepSeek V4（<code>deepseek-flash</code> / <code>deepseek-v4-pro</code>）等支持思考强度的模型；不支持该参数的旧模型会自动兼容忽略。</p>'+
+   '<p class="sub" style="margin:-2px 0 8px">适用于 DeepSeek V4（<code>deepseek-flash</code> / <code>deepseek-v4-pro</code>）与智谱 GLM-4.7 / 5.3 Flash 等支持思考强度的模型；<code>glm-5.3-flash</code> 为强制思考模型（选关闭思考时自动按 <code>low</code> 执行），旧模型会自动兼容忽略。</p>'+
    '<details class="pwBox"><summary>高级：接口地址与每用户每小时上限</summary>'+
    '<label>Chat Completions 地址<input id="devUrl" required value="'+esc(cur.baseUrl||'')+'" placeholder="https://.../chat/completions"></label>'+
    '<label>单账号每小时调用上限<input type="number" id="devLimit" min="1" max="2000" value="'+esc(cur.hourlyLimit||80)+'"></label>'+
@@ -911,8 +925,8 @@
    '<label>API Key（仅存本机浏览器，不上传第三方）<input type="password" id="aiKey" value="'+esc(cfg.apiKey)+'" placeholder="sk-... 或智谱/百炼 API Key"></label>'+
    '<details id="aiDetails" class="pwBox"'+(cfg.preset==='custom'?' open':'')+'><summary>高级：接口地址与模型名称</summary>'+
    '<label>Chat Completions 地址<input id="aiUrl" value="'+esc(cfg.baseUrl)+'" placeholder="https://.../chat/completions"></label>'+
-   '<label>文本整理 / Methods 模型<input id="aiText" value="'+esc(cfg.textModel)+'" placeholder="如 glm-4-flash / qwen-plus / deepseek-chat"></label>'+
-   '<label>试剂照片识图模型（留空则关闭 AI 识图）<input id="aiVision" value="'+esc(cfg.visionModel)+'" placeholder="如 deepseek-flash / glm-4v-flash / qwen-vl-max"></label>'+
+   '<label>文本整理 / Methods 模型<input id="aiText" value="'+esc(cfg.textModel)+'" placeholder="如 glm-4.7-flash / glm-5.3-flash / deepseek-flash"></label>'+
+   '<label>试剂照片识图模型（留空则关闭 AI 识图）<input id="aiVision" value="'+esc(cfg.visionModel)+'" placeholder="如 deepseek-flash / glm-4.6v-flash / glm-5.3-flash"></label>'+
    '</details>'+
    '<p id="aiMsg" class="syncStatus"></p>'+
    '<div class="row"><button type="button" id="aiTest">测试连接</button><button type="submit" class="primary" style="flex:1">保存设置</button></div>'+
