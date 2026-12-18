@@ -241,10 +241,17 @@
 </div>
 
 <div id="todayDrawer" class="todayDrawer" hidden></div>
-<button type="button" id="todayFab" class="todayFab" aria-expanded="false">
- <span class="todayDot" aria-hidden="true"></span>
- <span id="todayFabLabel">今日实验清单</span>
-</button>
+<div id="aiEditDrawer" class="aiEditDrawer" hidden role="dialog" aria-label="AI 全局精修"></div>
+<div class="fabDock" id="fabDock">
+ <button type="button" id="aiEditFab" class="aiEditFab" aria-expanded="false" title="用自然语言或语音修改当前记录任意栏目（Ctrl+K）">
+  <span class="aiSpark" aria-hidden="true">✦</span>
+  <span id="aiEditFabLabel">AI 精修</span>
+ </button>
+ <button type="button" id="todayFab" class="todayFab" aria-expanded="false">
+  <span class="todayDot" aria-hidden="true"></span>
+  <span id="todayFabLabel">今日实验清单</span>
+ </button>
+</div>
 <div id="dropOverlay" class="dropOverlay" hidden>
  <div class="dropCard">
   <div class="dropTitle">松开即可导入试剂标签照片</div>

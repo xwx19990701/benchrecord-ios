@@ -619,6 +619,81 @@
   return {kind,data:parsed};
  }
 
+ const GLOBAL_EDIT_SYS=
+  '你是 BenchRecord 科研实验记录本的「全局精修」AI 助手。用户会以自然语言（或语音转写）指出当前实验记录（或本本子内其他记录）中任意一处或多处的错误、漏项或修改要求，请精准定位并仅输出需要变更字段的局部 JSON 补丁（严禁输出 markdown 代码块或额外解释）：\n'+
+  '{"summary":"一句话总结已完成的所有修改","changes":[{"section":"所属板块名，如：实验步骤 / 周期日程 / 试剂标签 / 基本信息 / 实验台工具 / Methods 初稿","detail":"具体修改内容"}],"patch":{"title":"精简标题（≤16字）","project":"项目名","date":"YYYY-MM-DD","expTypes":["五大类-具体子类"],"samples":"样本或分组","device":"仪器或软件","raw":"原始记录原文","steps":["按顺序排列的完整实验步骤数组（纯正文，不含序号前缀）"],"protocolSteps":[{"text":"步骤正文","source":"user|template"}],"notes":"备注字符串（清空则输出空字符串 \\"\\"）","schedule":{"startDate":"YYYY-MM-DD","days":21,"label":"简短计划名","rules":[{"kind":"days","days":[1,7],"task":"操作"}]},"timeSlots":[{"date":"YYYY-MM-DD","startTime":"09:00","endTime":"09:30","task":"操作"}],"itemsPatch":{"update":[{"idx":0,"name":"...","brand":"...","cat":"...","lot":"...","spec":"...","actual":"...","use":true}],"add":[{"name":"...","brand":"","cat":"","lot":"","spec":"","actual":"","use":false}],"removeIdx":[1]},"benchSheetsPatch":{"update":[{"id":"BS-XXXXXX","data":{}}],"add":[{"kind":"plate|flow|necropsy|wb|dosing|if_panel|solution","data":{}}],"removeId":["BS-XXXXXX"]},"lang":"zh|en","draft":"修改后的 Methods 正文"},"otherRecordPatches":[{"id":"BR-...","title":"...","project":"...","date":"YYYY-MM-DD"}]}\n'+
+  '严格规则：\n'+
+  '1. 局部精确补丁：仅在 patch 中包含用户明确要求修改（或因强联动必须同步更新，如修改周期天数时同步补全对应日程规则）的字段；未提及的字段一律省略，严禁重写或清空未提及的栏目。\n'+
+  '2. 保真原则：修改 steps / protocolSteps / schedule.rules / timeSlots / benchSheets 中某一条时，必须把该数组或对象里未改动的其他条目原样保留；若原记录有 protocolSteps 且修改了步骤，请同步输出更新后的 protocolSteps（并保留未动步骤原有的 source）。\n'+
+  '3. 试剂照片安全：修改、新增或删除试剂必须使用 itemsPatch（按输入 items 中的 idx 定位，仅填要改的字段），绝不破坏已上传照片。\n'+
+  '4. 分类规范：修改 expTypes 时遵循五大类前缀（体内实验- / 体外实验- / 数据分析- / 临床样本- / 其他-）。\n'+
+  '5. 明确清空：仅当用户明确要求删除或清空某项时才显式输出空值（如 notes: ""、schedule: null、timeSlots: []、itemsPatch.removeIdx、benchSheetsPatch.removeId）。\n'+
+  '6. 严禁编造：忠实执行用户指令，不编造未提及的参数、品牌或货号；若用户请求无法在数据中定位或为空指令，patch 置为 {} 并在 summary 说明原因。';
+
+ async function globalEdit(instruction,record,{currentView='entry',otherRecords=[],today=''}={}){
+  const ch=activeChannel(false);
+  if(!ch)throw new Error('AI 未配置');
+  const cleanInstr=String(instruction||'').trim();
+  if(!cleanInstr)throw new Error('请先输入或口述修改要求');
+  const items=(record?.items||[]).slice(0,60).map((x,idx)=>({
+   idx,
+   name:x.name||'',
+   brand:x.brand||'',
+   cat:x.cat||'',
+   lot:x.lot||'',
+   spec:x.spec||'',
+   actual:x.actual||'',
+   use:Boolean(x.use),
+   hasPhoto:Boolean(x.photo)
+  }));
+  const benchSheets=(record?.benchSheets||[]).slice(0,10).map(s=>({id:s.id,kind:s.kind,data:s.data}));
+  const recPayload={
+   id:record?.id||'',
+   title:record?.title||'',
+   project:record?.project||'项目A',
+   date:record?.date||'',
+   expTypes:Array.isArray(record?.expTypes)?record.expTypes:(record?.expType?[record.expType]:[]),
+   samples:record?.samples||'',
+   device:record?.device||'',
+   raw:String(record?.raw||'').slice(0,6000),
+   steps:String(record?.steps||'').slice(0,6000),
+   protocolSteps:Array.isArray(record?.protocolSteps)?record.protocolSteps.slice(0,40):null,
+   notes:String(record?.notes||'').slice(0,3000),
+   schedule:record?.schedule||null,
+   timeSlots:Array.isArray(record?.timeSlots)?record.timeSlots.slice(0,60):[],
+   items,
+   benchSheets,
+   lang:record?.lang==='en'?'en':'zh',
+   draft:String(record?.draft||'').slice(0,6000),
+   ok:Boolean(record?.ok)
+  };
+  const otherList=(Array.isArray(otherRecords)?otherRecords:[])
+   .filter(x=>x&&x.id&&x.id!==record?.id)
+   .slice(0,60)
+   .map(x=>({
+    id:x.id,
+    title:x.title||'',
+    project:x.project||'项目A',
+    date:x.date||'',
+    expTypes:Array.isArray(x.expTypes)?x.expTypes:(x.expType?[x.expType]:[])
+   }));
+  if(ch==='server'){
+   return await callServer('global_edit',{instruction:cleanInstr,currentView,today,record:recPayload,otherRecords:otherList});
+  }
+  const reply=await callDirect([
+   {role:'system',content:GLOBAL_EDIT_SYS},
+   {role:'user',content:JSON.stringify({instruction:cleanInstr,currentView,today,record:recPayload,otherRecords:otherList})}
+  ],{maxTokens:4096,jsonMode:true,temperature:0,reasoningEffort:cfg.organizeEffort||'auto'});
+  const out=stripJson(reply);
+  if(!out||typeof out!=='object'||Array.isArray(out))throw new Error('AI 未返回有效精修补丁');
+  return {
+   summary:typeof out.summary==='string'&&out.summary.trim()?out.summary.trim():'AI 已完成精修',
+   changes:Array.isArray(out.changes)?out.changes.filter(c=>c&&typeof c==='object').map(c=>({section:String(c.section||'修改项').trim(),detail:String(c.detail||'').trim()})).filter(c=>c.section||c.detail):[],
+   patch:out.patch&&typeof out.patch==='object'&&!Array.isArray(out.patch)?out.patch:{},
+   otherRecordPatches:Array.isArray(out.otherRecordPatches)?out.otherRecordPatches:[]
+  };
+ }
+
  async function searchEuropePmc(techName){
   const q=encodeURIComponent('("Nature"[JOUR] OR "Cell"[JOUR] OR "Science"[JOUR]) AND "'+techName+'"');
   const url='https://www.ebi.ac.uk/europepmc/webservices/rest/search?query='+q+'&resultType=lite&pageSize=6&format=json&sort_cited=y';
@@ -870,5 +945,5 @@
  if($('aiBtn'))$('aiBtn').onclick=openAiModal;
  updateAiChrome();
 
- window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,parseLabelText,generateBenchSheet,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
+ window.BenchAI={isReady,isVisionReady,isAsrReady,isAdmin,hasCheckedOk,getServerAi:()=>({...serverAi}),transcribeAudio,organize,parseLabelText,generateBenchSheet,globalEdit,vision,normalizeVisionResponse,planPubMed,generateMethods,searchEuropePmc,openAiModal,checkServerAi,updateAiChrome};
 })();

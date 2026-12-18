@@ -1,6 +1,11 @@
 'use strict';
-const APP_VERSION='3.3.0';
+const APP_VERSION='3.4.0';
 const APP_CHANGELOG=[
+ ['v3.4.0',[
+  '新增右下角全局「✦ AI 精修」常驻浮窗与快捷键 Ctrl+K（Mac 为 ⌘+K）：支持打字或实时语音直接提出跨栏目精细修正需求，精准修改实验步骤、周期日程、24h 时段、试剂标签、实验台工具、Methods 初稿甚至跨记录分类与项目归属',
+  '局部精准补丁与照片零损伤架构：仅更新用户提及的字段并高亮闪烁提示，未提及的内容与已上传试剂标签照片 100% 原样保留；精修同时改写 Methods 初稿时不误清正稿',
+  '支持精修摘要清单与「↩ 撤销此次修改」一键回退，AI 失败或未登录时原记录零改动'
+ ]],
  ['v3.3.0',[
   '上线完整「AI 实验台辅助工作台（Bench Workbench）」8 大高频防错工具（统一 3 大交互引擎，DeepSeek 一键生成，支持手机/平板实验台打勾、A4 打印与 Excel .csv 导出）',
   '通用孔板与体系引擎：qPCR 96/384 孔交互排版 + 分步点样高亮防串孔 + 含余量 Master Mix 配制 + 细胞铺板（CCK-8/药物倍比梯度稀释 & DMSO >0.1% 自动预警）+ ELISA 孔板',
@@ -58,7 +63,8 @@ let db,r,all=[],timer,notice,ocrBusy=false,rec,dirty=false,revision=0,pubmedBusy
 const ocrQueue=[];
 const todayIso=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 let listMode=(()=>{try{const v=localStorage.getItem('bench.ui.listMode');return ['all','time','project','type'].includes(v)?v:'all';}catch{return 'all';}})();
-let filterTime='all',filterProject='all',filterType='all',menuRecordId=null,stepsEditMode=false,asrRecorder=null,todayDrawerOpen=false;
+let filterTime='all',filterProject='all',filterType='all',menuRecordId=null,stepsEditMode=false,asrRecorder=null,stopMainAsrFn=null,todayDrawerOpen=false;
+let aiEditOpen=false,aiEditBusy=false,aiEditAsrRec=null,aiEditAsrQueue=Promise.resolve(),aiEditAsrPending=0,aiEditDraftText='',aiEditError='',lastAiEditResult=null,lastAiEditUndo=null;
 const collapsedGroups=new Set();
 const EXPANDED_TYPES_KEY='bench.ui.expandedTypes';
 const expandedTypeGroups=(()=>{try{const v=JSON.parse(localStorage.getItem(EXPANDED_TYPES_KEY)||'[]');return new Set(Array.isArray(v)?v.filter(x=>typeof x==='string'):[]);}catch{return new Set();}})();
@@ -789,6 +795,7 @@ $('archive').onclick=()=>{
 };
 async function loadRecord(id,opts={}){
  if(dirty&&!await save())return false;
+ if(typeof stopAiEditAsr==='function')await stopAiEditAsr();
  closeDatePopover();
  closeMoreMenu();
  if(rec)rec.stop();$('modal').close();ocrQueue.length=0;
@@ -797,18 +804,21 @@ async function loadRecord(id,opts={}){
  if(!id&&opts&&opts.manual)r._manualNew=true;
  if($('refStatus')){$('refStatus').textContent='';$('refStatus').className='syncStatus'}
  if($('refExtra'))$('refExtra').value='';
- render();show(false);window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0);
+ lastAiEditResult=null;lastAiEditUndo=null;aiEditError='';
+ render();show(false);if(aiEditOpen&&typeof renderAiEditDrawer==='function')renderAiEditDrawer();window.scrollTo(0,0);document.querySelector('.canvasWrap')?.scrollTo?.(0,0);
  return true;
 }
 function resetWorkspaceForAccountSwitch(){
  clearTimeout(timer);dirty=false;ocrQueue.length=0;lastAutoPubmedKey='';
  if(rec)try{rec.stop();}catch{}
+ if(typeof stopAiEditAsr==='function')stopAiEditAsr();
  closeDatePopover();closeTileMenu();closeMoreMenu();
  filterProject='all';stepsEditMode=false;
+ lastAiEditResult=null;lastAiEditUndo=null;aiEditError='';aiEditDraftText='';
  all=[];r=fresh();
  if($('refStatus')){$('refStatus').textContent='';$('refStatus').className='syncStatus';}
  if($('refExtra'))$('refExtra').value='';
- render();show('entry');
+ render();if(aiEditOpen&&typeof closeAiEditDrawer==='function')closeAiEditDrawer();show('entry');
 }
 window.resetWorkspaceForAccountSwitch=resetWorkspaceForAccountSwitch;
 function knownProjects(){
@@ -1828,7 +1838,9 @@ $('speak').onclick=async()=>{
    btn.disabled=false;btn.textContent='🎙 口述';
   }
  };
+ stopMainAsrFn=stopAsr;
  if(asrRecorder){await stopAsr();return;}
+ if(typeof stopAiEditAsr==='function')await stopAiEditAsr();
  if(!(await ensureAiReady('实时语音口述',{needAsr:true,openLogin:true})))return;
  if(typeof window.BenchAudio?.startLiveStream!=='function')return keyboard();
  try{
@@ -2478,16 +2490,476 @@ function renderTodayChecklist(){
 }
 if($('todayFab'))$('todayFab').onclick=()=>{
  todayDrawerOpen=!todayDrawerOpen;
+ if(todayDrawerOpen&&aiEditOpen)closeAiEditDrawer();
  renderTodayChecklist();
 };
 document.addEventListener('pointerdown',e=>{
- if(!todayDrawerOpen)return;
- if(e.target.closest('#todayDrawer')||e.target.closest('#todayFab'))return;
- todayDrawerOpen=false;renderTodayChecklist();
+ if(todayDrawerOpen&&!e.target.closest('#todayDrawer')&&!e.target.closest('#todayFab')){
+  todayDrawerOpen=false;renderTodayChecklist();
+ }
+ if(aiEditOpen&&!aiEditBusy&&!aiEditAsrRec&&!e.target.closest('#aiEditDrawer')&&!e.target.closest('#aiEditFab')&&!e.target.closest('#modal')){
+  closeAiEditDrawer();
+ }
 });
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&todayDrawerOpen){todayDrawerOpen=false;renderTodayChecklist();}
+ if((e.ctrlKey||e.metaKey)&&String(e.key||'').toLowerCase()==='k'&&!e.altKey){
+  e.preventDefault();
+  toggleAiEditDrawer();
+  return;
+ }
+ if(e.key==='Escape'){
+  if(aiEditOpen&&!aiEditBusy&&!aiEditAsrRec){closeAiEditDrawer();}
+  if(todayDrawerOpen){todayDrawerOpen=false;renderTodayChecklist();}
+ }
 });
+
+function updateAiEditVoiceBar({active=false,elapsed=0,rms=0,statusText=''}={}){
+ const bar=$('aiEditVoiceBar');if(!bar)return;
+ bar.hidden=!active;
+ if(!active)return;
+ const mm=String(Math.floor(elapsed/60)).padStart(2,'0'),ss=String(elapsed%60).padStart(2,'0');
+ if($('aiEditTime'))$('aiEditTime').textContent=mm+':'+ss;
+ if($('aiEditMeterBar'))$('aiEditMeterBar').style.width=Math.max(10,Math.min(100,Math.round(rms*900)))+'%';
+ if(statusText&&$('aiEditStatus'))$('aiEditStatus').textContent=statusText;
+}
+
+async function stopAiEditAsr(){
+ if(!aiEditAsrRec)return;
+ const active=aiEditAsrRec;
+ aiEditAsrRec=null;
+ const mic=$('aiEditMic');
+ if(mic){mic.classList.remove('recording');mic.disabled=true;mic.textContent='⏳ 收尾转写…';}
+ updateAiEditVoiceBar({active:true,statusText:'正在完成最后一句转写…'});
+ try{
+  await active.stop();
+  await aiEditAsrQueue;
+ }catch(err){
+  toast('AI 语音识别失败：'+(err?.message||'请稍后重试'));
+ }finally{
+  updateAiEditVoiceBar({active:false});
+  if(mic){mic.disabled=false;mic.textContent='🎙 语音说需求';}
+ }
+}
+
+function flashEditedSections(sections){
+ const map={
+  meta:'.docHead',
+  raw:'.composer',
+  detail:'#detailBox',
+  steps:'#detailBox',
+  notes:'#notesBox',
+  schedule:'#schedBox',
+  items:'#items',
+  benchSheets:'#benchSheetHost',
+  methods:'#draft'
+ };
+ for(const key of sections){
+  const sel=map[key];
+  if(!sel)continue;
+  const el=document.querySelector(sel);
+  if(!el)continue;
+  el.classList.remove('aiFlash');
+  void el.offsetWidth;
+  el.classList.add('aiFlash');
+  setTimeout(()=>el.classList.remove('aiFlash'),1700);
+ }
+}
+
+async function applyGlobalAiPatch(res){
+ if(!res||typeof res!=='object')throw new Error('AI 未返回有效精修结果');
+ const patch=res.patch&&typeof res.patch==='object'&&!Array.isArray(res.patch)?res.patch:{};
+ const otherPatches=Array.isArray(res.otherRecordPatches)?res.otherRecordPatches:[];
+ const patchKeys=Object.keys(patch).filter(k=>patch[k]!==undefined);
+ if(!patchKeys.length&&!otherPatches.length){
+  lastAiEditResult={summary:res.summary||'未发现需要修改的字段',changes:res.changes||[],canUndo:false};
+  aiEditError='';
+  renderAiEditDrawer();
+  return;
+ }
+
+ const beforeRecord=JSON.parse(JSON.stringify(r));
+ const beforeOthers=[];
+ const touched=new Set();
+ let factsChanged=false,draftPatched=false;
+ const strip=typeof stripLineNumberPrefix==='function'?stripLineNumberPrefix:(s=>String(s||'').trim());
+ const fmtLines=typeof formatNumberedLines==='function'?formatNumberedLines:(arr=>Array.isArray(arr)?arr.map((x,i)=>(i+1)+'. '+String(x||'').trim()).join('\n'):String(arr||''));
+
+ if(Object.hasOwn(patch,'title')&&typeof patch.title==='string'){
+  r.title=patch.title.trim();touched.add('meta');
+ }
+ if(Object.hasOwn(patch,'project')&&typeof patch.project==='string'&&patch.project.trim()){
+  r.project=patch.project.trim();touched.add('meta');
+ }
+ if(Object.hasOwn(patch,'date')&&typeof patch.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(patch.date.trim())){
+  r.date=patch.date.trim();touched.add('meta');
+ }
+ if(Object.hasOwn(patch,'expTypes')&&Array.isArray(patch.expTypes)){
+  const mig=typeof migrateExpType==='function'?migrateExpType:(x=>String(x||'').trim());
+  const nextTypes=Array.from(new Set(patch.expTypes.map(x=>mig(String(x||'').trim())).filter(Boolean)));
+  r.expTypes=nextTypes;
+  r.expType=nextTypes[0]||'';
+  if($('expType'))$('expType').value=r.expType;
+  touched.add('meta');factsChanged=true;
+ }
+ if(Object.hasOwn(patch,'samples')&&typeof patch.samples==='string'){
+  r.samples=patch.samples;touched.add('detail');factsChanged=true;
+ }
+ if(Object.hasOwn(patch,'device')&&typeof patch.device==='string'){
+  r.device=patch.device;touched.add('detail');factsChanged=true;
+ }
+ if(Object.hasOwn(patch,'raw')&&typeof patch.raw==='string'){
+  r.raw=patch.raw;touched.add('raw');
+ }
+ if(Object.hasOwn(patch,'protocolSteps')){
+  if(Array.isArray(patch.protocolSteps)&&patch.protocolSteps.length){
+   const normalized=patch.protocolSteps.map(x=>({
+    text:strip(typeof x==='object'?x?.text:x),
+    source:(typeof x==='object'&&x?.source==='template')?'template':'user'
+   })).filter(x=>x.text);
+   r.protocolSteps=normalized.length?normalized:null;
+   r.steps=r.protocolSteps?fmtLines(r.protocolSteps.map(s=>s.text)):'';
+   stepsEditMode=false;
+   touched.add('steps');factsChanged=true;
+  }else if(patch.protocolSteps===null){
+   r.protocolSteps=null;
+  }
+ }
+ if(Object.hasOwn(patch,'steps')&&!Object.hasOwn(patch,'protocolSteps')){
+  const rawSteps=Array.isArray(patch.steps)?patch.steps.map(s=>strip(s)).filter(Boolean):String(patch.steps||'');
+  const nextSteps=Array.isArray(rawSteps)?(rawSteps.length?fmtLines(rawSteps):''):(rawSteps.trim()?fmtLines(rawSteps):'');
+  r.steps=nextSteps;
+  if(Array.isArray(patch.protocolSteps)===false){
+   if(!nextSteps.trim())r.protocolSteps=null;
+   else syncProtocolFromPlainSteps(nextSteps);
+  }
+  stepsEditMode=false;
+  touched.add('steps');factsChanged=true;
+ }
+ if(Object.hasOwn(patch,'notes')){
+  const rawNotes=Array.isArray(patch.notes)?patch.notes.map(s=>strip(s)).filter(Boolean):String(patch.notes||'');
+  r.notes=Array.isArray(rawNotes)?(rawNotes.length?fmtLines(rawNotes):''):(rawNotes.trim()?fmtLines(rawNotes):'');
+  touched.add('notes');
+ }
+ if(Object.hasOwn(patch,'schedule')){
+  if(patch.schedule===null){
+   r.schedule=null;
+  }else if(patch.schedule&&typeof patch.schedule==='object'){
+   r.schedule=window.BenchSchedule?window.BenchSchedule.normalizeSchedule(patch.schedule,r.date,r.title||r.expType,r.id):patch.schedule;
+  }
+  touched.add('schedule');
+ }
+ if(Object.hasOwn(patch,'timeSlots')&&Array.isArray(patch.timeSlots)){
+  r.timeSlots=window.BenchSchedule?window.BenchSchedule.normalizeTimeSlots(patch.timeSlots,r.date):patch.timeSlots;
+  touched.add('schedule');
+ }
+ if(Object.hasOwn(patch,'itemsPatch')&&patch.itemsPatch&&typeof patch.itemsPatch==='object'){
+  if(!Array.isArray(r.items))r.items=[];
+  const ip=patch.itemsPatch;
+  for(const u of (Array.isArray(ip.update)?ip.update:[])){
+   const idx=Number(u?.idx);
+   const target=Number.isInteger(idx)&&idx>=0&&idx<r.items.length?r.items[idx]:null;
+   if(!target)continue;
+   for(const kf of ['name','brand','cat','lot','spec','actual']){
+    if(typeof u[kf]==='string')target[kf]=u[kf];
+   }
+   if(typeof u.use==='boolean')target.use=u.use;
+  }
+  if(Array.isArray(ip.removeIdx)&&ip.removeIdx.length){
+   const uniqDel=Array.from(new Set(ip.removeIdx.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<r.items.length))).sort((a,b)=>b-a);
+   for(const di of uniqDel)r.items.splice(di,1);
+  }
+  if(Array.isArray(ip.add)){
+   for(const a of ip.add){
+    if(!a||typeof a!=='object'||r.items.length>=60)continue;
+    r.items.push(Object.assign(item(),{
+     name:typeof a.name==='string'?a.name:'',
+     brand:typeof a.brand==='string'?a.brand:'',
+     cat:typeof a.cat==='string'?a.cat:'',
+     lot:typeof a.lot==='string'?a.lot:'',
+     spec:typeof a.spec==='string'?a.spec:'',
+     actual:typeof a.actual==='string'?a.actual:'',
+     use:Boolean(a.use)
+    }));
+   }
+  }
+  touched.add('items');factsChanged=true;
+ }
+ if(Object.hasOwn(patch,'benchSheetsPatch')&&patch.benchSheetsPatch&&typeof patch.benchSheetsPatch==='object'){
+  if(!Array.isArray(r.benchSheets))r.benchSheets=[];
+  const bp=patch.benchSheetsPatch;
+  for(const u of (Array.isArray(bp.update)?bp.update:[])){
+   if(!u||typeof u!=='object'||!u.data||typeof u.data!=='object'||Array.isArray(u.data))continue;
+   const target=(u.id?r.benchSheets.find(s=>s.id===u.id):null)||(r.benchSheets.length===1?r.benchSheets[0]:null);
+   if(target){
+    target.data=u.data;
+    target.updated=Date.now();
+    activeBenchSheetId=target.id;
+   }
+  }
+  if(Array.isArray(bp.removeId)&&bp.removeId.length){
+   const delSet=new Set(bp.removeId.map(String));
+   r.benchSheets=r.benchSheets.filter(s=>!delSet.has(s.id));
+  }
+  if(Array.isArray(bp.add)){
+   for(const a of bp.add){
+    if(!a||typeof a!=='object'||!a.kind||!a.data||typeof a.data!=='object'||r.benchSheets.length>=10)continue;
+    const newSh={id:'BS-'+Math.random().toString(36).slice(2,8).toUpperCase(),kind:String(a.kind),created:Date.now(),updated:Date.now(),data:a.data};
+    r.benchSheets.push(newSh);
+    activeBenchSheetId=newSh.id;
+   }
+  }
+  touched.add('benchSheets');
+ }
+ if(Object.hasOwn(patch,'lang')&&(patch.lang==='zh'||patch.lang==='en')){
+  r.lang=patch.lang;touched.add('methods');
+ }
+ if(Object.hasOwn(patch,'draft')&&typeof patch.draft==='string'){
+  if(r.draft&&r.draft!==patch.draft)r.previous=r.draft;
+  r.draft=patch.draft;
+  draftPatched=true;
+  touched.add('methods');
+ }
+
+ for(const opRec of otherPatches){
+  if(!opRec||typeof opRec!=='object'||!opRec.id||opRec.id===r.id)continue;
+  const orig=all.find(x=>x.id===opRec.id);
+  if(!orig)continue;
+  beforeOthers.push(JSON.parse(JSON.stringify(orig)));
+  const copy=normalizeRecord(JSON.parse(JSON.stringify(orig)));
+  if(typeof opRec.title==='string')copy.title=opRec.title.trim();
+  if(typeof opRec.project==='string'&&opRec.project.trim())copy.project=opRec.project.trim();
+  if(typeof opRec.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(opRec.date.trim()))copy.date=opRec.date.trim();
+  copy.updated=Date.now();
+  await tx('readwrite',s=>s.put(copy));
+  all=sortRecords([copy,...all.filter(x=>x.id!==copy.id)]);
+  if(window.BenchSync)window.BenchSync.onLocalSave(copy.id);
+  touched.add('sidebar');
+ }
+
+ const shouldInvalidateDraft=factsChanged&&!draftPatched;
+ lastAiEditUndo={recordId:r.id,beforeRecord,beforeOthers,summary:res.summary||'AI 精修'};
+ render();
+ if(currentView==='writing'||draftPatched){
+  writing();
+  if(draftPatched&&$('out'))$('out').hidden=!r.draft;
+ }
+ if(currentView==='calendar'||touched.has('schedule')){
+  if(currentView==='calendar')renderCalendar();
+  renderTodayChecklist();
+ }
+ if(touched.has('detail')||touched.has('steps')||touched.has('benchSheets')){
+  if($('detailBox'))$('detailBox').open=true;
+ }
+ if(touched.has('notes')&&$('notesBox'))$('notesBox').open=true;
+ if(touched.has('schedule')&&$('schedBox'))$('schedBox').open=true;
+
+ mark(shouldInvalidateDraft);
+ await save();
+ flashEditedSections(touched);
+
+ lastAiEditResult={summary:res.summary||'已完成全局精修',changes:Array.isArray(res.changes)?res.changes:[],canUndo:true};
+ aiEditError='';
+ aiEditDraftText='';
+ renderAiEditDrawer();
+ toast('✨ '+(res.summary||'已完成全局精修'));
+}
+
+async function undoLastGlobalAiEdit(){
+ if(!lastAiEditUndo||!r||r.id!==lastAiEditUndo.recordId)return;
+ const snap=lastAiEditUndo;
+ r=normalizeRecord(JSON.parse(JSON.stringify(snap.beforeRecord)));
+ for(const prevOther of (snap.beforeOthers||[])){
+  const restored=normalizeRecord(JSON.parse(JSON.stringify(prevOther)));
+  await tx('readwrite',s=>s.put(restored));
+  all=sortRecords([restored,...all.filter(x=>x.id!==restored.id)]);
+  if(window.BenchSync)window.BenchSync.onLocalSave(restored.id);
+ }
+ lastAiEditUndo=null;
+ lastAiEditResult=null;
+ aiEditError='';
+ render();
+ if(currentView==='writing')writing();
+ if(currentView==='calendar')renderCalendar();
+ renderTodayChecklist();
+ mark(false);
+ await save();
+ renderAiEditDrawer();
+ toast('已撤销本次 AI 精修，恢复修改前内容');
+}
+
+function closeAiEditDrawer(){
+ const inp=$('aiEditInput');
+ if(inp)aiEditDraftText=inp.value;
+ if(aiEditAsrRec)stopAiEditAsr();
+ aiEditOpen=false;
+ const drawer=$('aiEditDrawer'),fab=$('aiEditFab');
+ if(drawer){drawer.hidden=true;}
+ if(fab){fab.setAttribute('aria-expanded','false');fab.classList.remove('open');}
+}
+
+function openAiEditDrawer(){
+ if(todayDrawerOpen){todayDrawerOpen=false;renderTodayChecklist();}
+ closeMoreMenu();closeDatePopover();closeTileMenu();
+ aiEditOpen=true;
+ renderAiEditDrawer();
+ setTimeout(()=>$('aiEditInput')?.focus(),20);
+}
+
+function toggleAiEditDrawer(){
+ if(aiEditOpen)closeAiEditDrawer();
+ else openAiEditDrawer();
+}
+
+function renderAiEditDrawer(){
+ const drawer=$('aiEditDrawer'),fab=$('aiEditFab');
+ if(!drawer||!fab)return;
+ if(!aiEditOpen){
+  drawer.hidden=true;fab.setAttribute('aria-expanded','false');fab.classList.remove('open');
+  return;
+ }
+ fab.setAttribute('aria-expanded','true');
+ fab.classList.add('open');
+ drawer.hidden=false;
+
+ const curTitle=(r?.title||recordTypeLabel(r)||'未命名实验').trim();
+ const curProj=recordProject(r);
+ const curDate=(r?.date||todayIso()).slice(0,10);
+ const changesHtml=(lastAiEditResult?.changes||[]).length
+  ?('<ul class="aiEditResultList">'+lastAiEditResult.changes.map(c=>'<li>'+(c.section?'<b>'+esc(c.section)+'：</b>':'')+esc(c.detail)+'</li>').join('')+'</ul>')
+  :'';
+ const canUndoNow=Boolean(lastAiEditResult?.canUndo&&lastAiEditUndo&&lastAiEditUndo.recordId===r?.id);
+ const feedbackHtml=aiEditError
+  ?('<div class="aiEditErr">'+esc(aiEditError)+'</div>')
+  :(lastAiEditResult
+   ?('<div class="aiEditResult"><div class="aiEditResultHead"><span>✓ '+esc(lastAiEditResult.summary)+'</span></div>'+changesHtml+(canUndoNow?'<button type="button" id="aiEditUndoBtn" class="aiEditUndoBtn">↩ 撤销此次修改</button>':'')+'</div>')
+   :'');
+
+ drawer.innerHTML=
+  '<div class="aiEditHead">'+
+   '<div class="aiEditHeadLeft"><span class="aiSpark" aria-hidden="true">✦</span><h3>AI 全局精修</h3><span class="aiEditKbd">Ctrl+K</span></div>'+
+   '<button type="button" id="aiEditCloseBtn" class="ghostBtn smBtn" aria-label="关闭">关闭</button>'+
+  '</div>'+
+  '<div class="aiEditTarget" title="'+esc(curTitle)+'">作用范围：<b>'+esc(curTitle)+'</b> · '+esc(curProj)+' · '+esc(curDate)+'</div>'+
+  '<textarea id="aiEditInput" class="aiEditTextarea" placeholder="直接用大白话说明想修改哪一栏或纠正什么错误…&#10;例如：把第3步剂量改成 10 mg/kg；把实验周期延长到21天；把试剂1货号改成 2118；把所属项目改为项目B。"></textarea>'+
+  '<div id="aiEditVoiceBar" class="aiEditVoiceBar" hidden>'+
+   '<span class="liveDot" aria-hidden="true"></span>'+
+   '<span id="aiEditTime" class="liveTime">00:00</span>'+
+   '<span class="liveMeterWrap" aria-hidden="true"><i id="aiEditMeterBar"></i></span>'+
+   '<span id="aiEditStatus" class="liveStatus">正在实时语音转写…</span>'+
+  '</div>'+
+  '<div class="aiEditActions">'+
+   '<button type="button" id="aiEditMic" class="softBtn smBtn aiEditMic">🎙 语音说需求</button>'+
+   '<button type="button" id="aiEditClearBtn" class="ghostBtn smBtn">清空</button>'+
+   '<i></i>'+
+   '<button type="button" id="aiEditSubmit" class="primary pillBtn smBtn"'+(aiEditBusy?' disabled':'')+'>'+(aiEditBusy?'AI 精修中…':'开始精修 →')+'</button>'+
+  '</div>'+
+  '<div class="aiEditExamples">'+
+   '<button type="button" class="aiEditExChip" data-ex="把第 步的剂量/处理时间改为 ">改步骤参数</button>'+
+   '<button type="button" class="aiEditExChip" data-ex="把实验周期延长到 天，并在最后一天加上 ">改周期日程</button>'+
+   '<button type="button" class="aiEditExChip" data-ex="把试剂 货号改为 ，并勾选写入 Methods">改试剂与货号</button>'+
+  '</div>'+
+  '<div id="aiEditFeedback">'+feedbackHtml+'</div>';
+
+ const inp=$('aiEditInput');
+ inp.value=aiEditDraftText;
+ inp.oninput=()=>{aiEditDraftText=inp.value;};
+ inp.onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('aiEditSubmit')?.click();}
+ };
+ $('aiEditCloseBtn').onclick=closeAiEditDrawer;
+ $('aiEditClearBtn').onclick=()=>{
+  aiEditDraftText='';inp.value='';aiEditError='';lastAiEditResult=null;
+  if($('aiEditFeedback'))$('aiEditFeedback').replaceChildren();
+  inp.focus();
+ };
+ for(const chip of drawer.querySelectorAll('.aiEditExChip')){
+  chip.onclick=()=>{
+   const ex=chip.dataset.ex||'';
+   inp.value=inp.value.trim()?(inp.value.replace(/\s+$/,'')+'；'+ex):ex;
+   aiEditDraftText=inp.value;
+   inp.focus();
+  };
+ }
+ if($('aiEditUndoBtn'))$('aiEditUndoBtn').onclick=undoLastGlobalAiEdit;
+
+ const submitBtn=$('aiEditSubmit');
+ submitBtn.onclick=async()=>{
+  if(aiEditBusy)return;
+  if(aiEditAsrRec)await stopAiEditAsr();
+  const instr=inp.value.trim();
+  if(!instr)return toast('请先输入或语音说出修改要求');
+  aiEditDraftText=instr;
+  aiEditError='';
+  if(!(await ensureAiReady('全局精修',{openLogin:true})))return;
+  aiEditBusy=true;
+  submitBtn.disabled=true;submitBtn.textContent='AI 定位修改中…';
+  try{
+   const res=await window.BenchAI.globalEdit(instr,r,{currentView,otherRecords:all,today:todayIso()});
+   await applyGlobalAiPatch(res);
+  }catch(err){
+   aiEditError='AI 精修失败（'+(err?.message||'网络异常')+'），已保留当前记录未修改';
+   if($('aiEditFeedback'))$('aiEditFeedback').innerHTML='<div class="aiEditErr">'+esc(aiEditError)+'</div>';
+  }finally{
+   aiEditBusy=false;
+   const b=$('aiEditSubmit');if(b){b.disabled=false;b.textContent='开始精修 →';}
+  }
+ };
+
+ const micBtn=$('aiEditMic');
+ if(micBtn){
+  micBtn.onclick=async()=>{
+   if(aiEditAsrRec){await stopAiEditAsr();return;}
+   if(asrRecorder&&typeof stopMainAsrFn==='function')await stopMainAsrFn();
+   const canMic=Boolean(isSecureContext&&window.BenchAudio?.isSupported?.()&&typeof window.BenchAudio?.startLiveStream==='function');
+   if(!canMic){inp.focus();toast('当前浏览器不支持网页录音，请使用系统听写（Win + H）');return;}
+   if(!(await ensureAiReady('实时语音精修',{needAsr:true,openLogin:true})))return;
+   try{
+    aiEditAsrQueue=Promise.resolve();aiEditAsrPending=0;
+    let liveErr=false;
+    aiEditAsrRec=await window.BenchAudio.startLiveStream({
+     maxSec:90,
+     onLevel:(rms,elapsed)=>{
+      if(!aiEditAsrRec)return;
+      updateAiEditVoiceBar({
+       active:true,elapsed,rms,
+       statusText:aiEditAsrPending>0?('正在实时转写（队列 '+aiEditAsrPending+' 段）…'):'实时边说边转写中 · 停顿自动上屏'
+      });
+     },
+     onChunk:wav=>{
+      aiEditAsrPending++;
+      updateAiEditVoiceBar({active:true,statusText:'AI 实时转写需求中…'});
+      aiEditAsrQueue=aiEditAsrQueue.then(async()=>{
+       try{
+        const txt=await window.BenchAI.transcribeAudio(wav.base64);
+        if(txt){
+         const box=$('aiEditInput');
+         const cur=(box?box.value:aiEditDraftText)||'';
+         const next=cur+(cur&&!cur.endsWith('\n')?' ':'')+txt;
+         aiEditDraftText=next;
+         if(box){box.value=next;box.scrollTop=box.scrollHeight;}
+        }
+       }catch(err){
+        if(!liveErr){liveErr=true;toast('实时转写异常：'+(err?.message||'请检查网络'));}
+       }finally{
+        aiEditAsrPending=Math.max(0,aiEditAsrPending-1);
+       }
+      });
+     },
+     onAutoStop:()=>stopAiEditAsr()
+    });
+    micBtn.classList.add('recording');micBtn.textContent='⏹ 说完了';
+    updateAiEditVoiceBar({active:true,elapsed:0,rms:0.02,statusText:'已连接 DeepSeek · 请直接说出哪里要改'});
+   }catch(err){
+    aiEditAsrRec=null;
+    micBtn.classList.remove('recording');micBtn.textContent='🎙 语音说需求';
+    updateAiEditVoiceBar({active:false});
+    if(err?.name==='NotAllowedError')toast('未授予麦克风权限，请在浏览器设置中允许麦克风或直接打字');
+    else toast('无法启动实时语音：'+(err?.message||'请检查麦克风设备'));
+   }
+  };
+ }
+}
+if($('aiEditFab'))$('aiEditFab').onclick=toggleAiEditDrawer;
 function sameRef(a,b){
  if(!a||!b)return false;
  if(a.pmcid&&b.pmcid)return a.pmcid===b.pmcid;
@@ -2625,6 +3097,7 @@ function openUserGuideModal(){
    '<div class="guideCard"><span class="guideNum">4</span><div><b>检索顶刊文献并导出 Word</b><p>核对试剂并切到「Methods 与来源」，系统自动提炼英文检索词匹配 PubMed 高水平文献 Methods 结构，一键生成中/英文方法学初稿并导出 Word (.docx)。</p></div></div>'+
   '</div>'+
   '<div class="guideTips"><b>常用快捷技巧：</b><ul>'+
+   '<li>右下角点击 <code>✦ AI 精修</code>（或按 <code>Ctrl+K</code>），可直接打字或语音吩咐修改步骤剂量、周期天数、试剂货号、实验台表格或 Methods 初稿，并支持一键撤销。</li>'+
    '<li>左侧（手机端点左上角「我的实验」）每条记录右侧均有 <code>⋯</code> 按钮，可重命名、置顶、复制或上下拖拽排序。</li>'+
    '<li>点击「更多 → 安装到桌面 / 主屏幕」可将网页固定为桌面或手机 App，无需发安装包且每次升级自动同步。</li>'+
   '</ul></div>'
